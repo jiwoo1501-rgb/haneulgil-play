@@ -1,7 +1,7 @@
 {
-  "ke-b77w": {
-    "file": "ke-b77w.glb",
-    "name": "Korean Air Boeing 777-300ER",
+  "hg-b77w": {
+    "file": "hg-b77w.glb",
+    "name": "Haneulgil Air 777-300ER (fictional livery)",
     "dims": {
       "length": 73.86,
       "span": 64.8,
@@ -306,9 +306,9 @@
       "engines": "GE90-115B"
     }
   },
-  "oz-b772": {
-    "file": "oz-b772.glb",
-    "name": "Asiana Airlines Boeing 777-200ER",
+  "ne-b772": {
+    "file": "ne-b772.glb",
+    "name": "Noeul Air 777-200ER (fictional livery)",
     "dims": {
       "length": 63.73,
       "span": 60.93,
@@ -613,9 +613,9 @@
       "engines": "PW4090"
     }
   },
-  "oz-a359": {
-    "file": "oz-a359.glb",
-    "name": "Asiana Airlines Airbus A350-900",
+  "ne-a359": {
+    "file": "ne-a359.glb",
+    "name": "Noeul Air A350-900 (fictional livery)",
     "dims": {
       "length": 66.8,
       "span": 64.75,
@@ -920,9 +920,9 @@
       "engines": "Trent XWB-84"
     }
   },
-  "ke-a380": {
-    "file": "ke-a380.glb",
-    "name": "Korean Air Airbus A380-800",
+  "hg-a380": {
+    "file": "hg-a380.glb",
+    "name": "Haneulgil Air A380-800 (fictional livery)",
     "dims": {
       "length": 72.72,
       "span": 79.75,

@@ -1,5 +1,5 @@
 // 조작 입력: 키보드 · 게임패드 · 터치
-import { clamp } from './geo.js?v=202609291420';
+import { clamp } from './geo.js?v=202612091700';
 
 export class Controls {
   constructor(onAction) {
@@ -43,6 +43,7 @@ export class Controls {
       case 'Digit4': A('view', 'tower'); break;
       case 'KeyT': A('timescale', e.shiftKey ? -1 : 1); break;
       case 'KeyH': A('hidepanel'); break;
+      case 'KeyM': A('sound'); break;
       case 'Escape': A('pause'); break;
       case 'F1': A('help'); break;
       case 'Equal': case 'NumpadAdd': case 'PageUp': A('throttle', 0.04); break;

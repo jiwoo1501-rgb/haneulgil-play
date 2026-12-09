@@ -27,10 +27,10 @@ function airbusFlaps(vfe) {
 }
 
 export const AIRCRAFT = {
-  'ke-b77w': {
-    id: 'ke-b77w', airline: '대한항공', airlineEn: 'KOREAN AIR', code: 'KE', maker: 'Boeing', family: 'boeing',
+  'hg-b77w': {
+    id: 'hg-b77w', airline: '하늘길항공', airlineEn: 'HANEULGIL AIR', code: 'HG', maker: 'Boeing', family: 'boeing',
     type: 'B777-300ER', name: '보잉 777-300ER',
-    model: 'models/ke-b77w.glb',
+    model: 'models/hg-b77w.glb',
     dims: { length: 73.86, span: 64.80, height: 18.5, wingArea: 436.8 }, sweep: 31.6,
     mass: { oew: 167800, mtow: 351534, mlw: 251290, mzfw: 237680, maxFuel: 145500 },
     engine: { count: 2, name: 'GE90-115B', thrust: 513e3 },
@@ -39,10 +39,10 @@ export const AIRCRAFT = {
     flaps: B777_FLAPS, toFlap: 3, ldgFlap: 6,
     fbw: 'boeing', tailStrike: 8.4,
   },
-  'oz-b772': {
-    id: 'oz-b772', airline: '아시아나항공', airlineEn: 'ASIANA AIRLINES', code: 'OZ', maker: 'Boeing', family: 'boeing',
+  'ne-b772': {
+    id: 'ne-b772', airline: '노을에어', airlineEn: 'NOEUL AIR', code: 'NE', maker: 'Boeing', family: 'boeing',
     type: 'B777-200ER', name: '보잉 777-200ER',
-    model: 'models/oz-b772.glb',
+    model: 'models/ne-b772.glb',
     dims: { length: 63.73, span: 60.93, height: 18.5, wingArea: 427.8 }, sweep: 31.6,
     mass: { oew: 138100, mtow: 297550, mlw: 213180, mzfw: 195040, maxFuel: 137460 },
     engine: { count: 2, name: 'PW4090', thrust: 400e3 },
@@ -51,10 +51,10 @@ export const AIRCRAFT = {
     flaps: B777_FLAPS, toFlap: 3, ldgFlap: 6,
     fbw: 'boeing', tailStrike: 10.5,
   },
-  'ke-a380': {
-    id: 'ke-a380', airline: '대한항공', airlineEn: 'KOREAN AIR', code: 'KE', maker: 'Airbus', family: 'airbus',
+  'hg-a380': {
+    id: 'hg-a380', airline: '하늘길항공', airlineEn: 'HANEULGIL AIR', code: 'HG', maker: 'Airbus', family: 'airbus',
     type: 'A380-800', name: '에어버스 A380-800',
-    model: 'models/ke-a380.glb',
+    model: 'models/hg-a380.glb',
     dims: { length: 72.72, span: 79.75, height: 24.09, wingArea: 845 }, sweep: 33.5,
     mass: { oew: 277000, mtow: 569000, mlw: 391000, mzfw: 366000, maxFuel: 256000 },
     engine: { count: 4, name: 'GP7270', thrust: 332.4e3, revEff: 0.18 },
@@ -63,10 +63,10 @@ export const AIRCRAFT = {
     flaps: airbusFlaps([263, 222, 220, 196, 182]), toFlap: 3, ldgFlap: 5,
     fbw: 'airbus', tailStrike: 11.0,
   },
-  'oz-a359': {
-    id: 'oz-a359', airline: '아시아나항공', airlineEn: 'ASIANA AIRLINES', code: 'OZ', maker: 'Airbus', family: 'airbus',
+  'ne-a359': {
+    id: 'ne-a359', airline: '노을에어', airlineEn: 'NOEUL AIR', code: 'NE', maker: 'Airbus', family: 'airbus',
     type: 'A350-900', name: '에어버스 A350-900',
-    model: 'models/oz-a359.glb',
+    model: 'models/ne-a359.glb',
     dims: { length: 66.80, span: 64.75, height: 17.05, wingArea: 442 }, sweep: 31.9,
     mass: { oew: 142400, mtow: 280000, mlw: 207000, mzfw: 195700, maxFuel: 110500 },
     engine: { count: 2, name: 'Trent XWB-84', thrust: 374.5e3 },
@@ -77,7 +77,7 @@ export const AIRCRAFT = {
   },
 };
 
-export const AIRCRAFT_ORDER = ['ke-a380', 'ke-b77w', 'oz-a359', 'oz-b772'];
+export const AIRCRAFT_ORDER = ['hg-a380', 'hg-b77w', 'ne-a359', 'ne-b772'];
 
 // 이륙 중량 산정: 운항자기중량 + 승객·수하물(1인 100kg, 탑승률) + 노선 연료(추정)
 export function planWeights(ac, routeKm, loadFactor = 0.8) {

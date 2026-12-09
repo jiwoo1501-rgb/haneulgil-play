@@ -1,10 +1,10 @@
 /* global Cesium */
 // Cesium 화면: 지구·지형·건물, 항공기 모델, 조명, 카메라 시점, PAPI
-import { CESIUM_TOKEN } from './config.js?v=202609291420';
-import { v3, quat, enu, geodeticToEcef, ecefToGeodetic, DEG, clamp, angDiff, destPoint } from './geo.js?v=202609291420';
-import { rwyRel } from './nav.js?v=202609291420';
-import { FlatTerrainProvider, sampleRunway, buildAirportZone } from './flatten.js?v=202609291420';
-import { AIRPORT_AREAS } from '../data/airport-areas.js?v=202609291420';
+import { CESIUM_TOKEN } from './config.js?v=202612091700';
+import { v3, quat, enu, geodeticToEcef, ecefToGeodetic, DEG, clamp, angDiff, destPoint } from './geo.js?v=202612091700';
+import { rwyRel } from './nav.js?v=202612091700';
+import { FlatTerrainProvider, sampleRunway, buildAirportZone } from './flatten.js?v=202612091700';
+import { AIRPORT_AREAS } from '../data/airport-areas.js?v=202612091700';
 
 const C3 = (a) => new Cesium.Cartesian3(a[0], a[1], a[2]);
 

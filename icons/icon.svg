@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- 하늘길 아이콘: 남색 바탕, 세 갈래 하늘길 곡선, 그 위로 오르는 여객기 (이 게임용 원본 디자인) -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16345c"/>
+      <stop offset="1" stop-color="#07111f"/>
+    </linearGradient>
+    <clipPath id="r"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g fill="none" stroke-linecap="round" clip-path="url(#r)">
+    <path d="M40 430 C 170 420, 300 330, 470 150" stroke="#8fd3ff" stroke-width="26"/>
+    <path d="M40 470 C 190 460, 330 370, 480 210" stroke="#2ec4b6" stroke-width="22"/>
+    <path d="M60 505 C 220 500, 360 420, 490 270" stroke="#f4c95d" stroke-width="18"/>
+  </g>
+  <!-- 여객기 (위에서 본 모습, 오른쪽 위로 상승) -->
+  <g transform="translate(262 214) rotate(45)" fill="#ffffff">
+    <path d="M0 -150 C 13 -150 19 -128 19 -104 L 19 -26 L 132 40 L 132 66 L 19 30 L 17 104 L 54 132 L 54 152 L 0 138 L -54 152 L -54 132 L -17 104 L -19 30 L -132 66 L -132 40 L -19 -26 L -19 -104 C -19 -128 -13 -150 0 -150 Z"/>
+  </g>
+</svg>

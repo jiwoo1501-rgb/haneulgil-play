@@ -1,16 +1,16 @@
 /* global Cesium */
 // 하늘길 — 메뉴 · 비행 준비 · 게임 루프 · 계기/패널 연결
-import { AIRCRAFT, AIRCRAFT_ORDER, planWeights } from '../data/aircraft.js?v=202609291420';
-import { AIRPORTS, ROUTES } from '../data/airports.js?v=202609291420';
-import { View } from './view.js?v=202609291420';
-import { Hud } from './hud.js?v=202609291420';
-import { Controls } from './controls.js?v=202609291420';
-import { Audio } from './audio.js?v=202609291420';
-import { Sim, makeEnv } from './sim.js?v=202609291420';
-import { runwayGeom, rwyRel, finalFix, toMag, toTrue } from './nav.js?v=202609291420';
-import { scoreLanding } from './score.js?v=202609291420';
-import { DEG, KT, FT, FPM, NM, clamp, distBrg, angDiff } from './geo.js?v=202609291420';
-import { machToCas } from './atmosphere.js?v=202609291420';
+import { AIRCRAFT, AIRCRAFT_ORDER, planWeights } from '../data/aircraft.js?v=202612091700';
+import { AIRPORTS, ROUTES } from '../data/airports.js?v=202612091700';
+import { View } from './view.js?v=202612091700';
+import { Hud } from './hud.js?v=202612091700';
+import { Controls } from './controls.js?v=202612091700';
+import { Audio } from './audio.js?v=202612091700';
+import { Sim, makeEnv } from './sim.js?v=202612091700';
+import { runwayGeom, rwyRel, finalFix, toMag, toTrue } from './nav.js?v=202612091700';
+import { scoreLanding } from './score.js?v=202612091700';
+import { DEG, KT, FT, FPM, NM, clamp, distBrg, angDiff } from './geo.js?v=202612091700';
+import { machToCas } from './atmosphere.js?v=202612091700';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -18,8 +18,11 @@ const store = {
   set(k, v) { try { localStorage.setItem('skysim.' + k, JSON.stringify(v)); } catch { /* 저장 불가 */ } },
 };
 
+// 예전 저장값(실제 항공사 이름이 들어간 기종 id) → 새 id
+const OLD_IDS = { 'ke-b77w': 'hg-b77w', 'ke-a380': 'hg-a380', 'oz-b772': 'ne-b772', 'oz-a359': 'ne-a359' };
+const savedAc = OLD_IDS[store.get('ac', '')] || store.get('ac', 'hg-b77w');
 const state = {
-  acId: store.get('ac', 'ke-b77w'),
+  acId: AIRCRAFT[savedAc] ? savedAc : 'hg-b77w',
   mode: store.get('mode', 'route'),
   freeRwy: store.get('freeRwy', '33L'),
   routeId: store.get('route', 'ICN-CJU'),
@@ -39,7 +42,7 @@ let fd = true, calloutPrev = {}, landing = null, resultShown = false, towerCache
 const controls = new Controls((name, arg) => onAction(name, arg));
 
 // ======================= 메뉴 =======================
-function stripe(ac) { return ac.code === 'KE' ? 'linear-gradient(#8fc9ec,#2f7fc0)' : 'linear-gradient(#e63946,#f4a261,#2a6fdb)'; }
+function stripe(ac) { return ac.code === 'HG' ? 'linear-gradient(#8fd3ff,#2ec4b6,#1d3557)' : 'linear-gradient(#f4c95d,#e0664b,#7a2e5c)'; }
 
 function buildMenu() {
   const list = $('ac-list');
@@ -50,11 +53,13 @@ function buildMenu() {
     b.className = 'ac-card' + (id === state.acId ? ' sel' : '');
     b.innerHTML = `<span class="stripe" style="background:${stripe(ac)}"></span>
       <div class="airline">${ac.airline}</div><div class="type">${ac.type}</div>
-      <dl><dt>엔진</dt><dd>${ac.engine.name} ×${ac.engine.count}</dd>
+      <dl><dt>엔진</dt><dd>터보팬 ${ac.engine.count}기 · ${Math.round(ac.engine.thrust / 1000)} kN</dd>
       <dt>최대이륙</dt><dd>${(ac.mass.mtow / 1000).toFixed(0)} t</dd>
       <dt>길이·폭</dt><dd>${ac.dims.length} × ${ac.dims.span} m</dd>
       <dt>순항</dt><dd>마하 ${ac.perf.cruiseMach}</dd></dl>`;
-    b.onclick = () => { state.acId = id; store.set('ac', id); buildMenu(); };
+    b.setAttribute('aria-pressed', id === state.acId ? 'true' : 'false');
+    b.setAttribute('aria-label', `${ac.airline} ${ac.type}`);
+    b.onclick = () => { state.acId = id; store.set('ac', id); buildMenu(); $('ac-list').querySelector('.sel')?.focus(); };
     list.appendChild(b);
   }
   const modes = [
@@ -68,7 +73,8 @@ function buildMenu() {
     const b = document.createElement('button');
     b.className = 'mode-btn' + (state.mode === id ? ' sel' : '');
     b.innerHTML = `<b>${name}</b><small>${desc}</small>`;
-    b.onclick = () => { state.mode = id; store.set('mode', id); buildMenu(); };
+    b.setAttribute('aria-pressed', state.mode === id ? 'true' : 'false');
+    b.onclick = () => { state.mode = id; store.set('mode', id); buildMenu(); $('mode-list').querySelector('.sel')?.focus(); };
     ml.appendChild(b);
   }
   const o = $('mode-opts');
@@ -92,7 +98,93 @@ function buildMenu() {
     sel('공항', Object.values(AIRPORTS).map((a) => [a.icao, `${a.name} (${a.icao})`]), state.ldgApt, (v) => { state.ldgApt = v; state.ldgRwy = AIRPORTS[v].runways[0].ends[1].name; store.set('ldgApt', v); buildMenu(); });
     sel('활주로', ends(state.ldgApt), state.ldgRwy, (v) => { state.ldgRwy = v; store.set('ldgRwy', v); });
   }
+  showRecords();
 }
+
+// ======================= 기록 (착륙 점수 저장) =======================
+function recKey(rwy) { return `${state.acId}|${rwy.icao}|${rwy.name}`; }
+function getRecords() { const r = store.get('records', {}); return r && typeof r === 'object' ? r : {}; }
+function saveRecord(rwy, s) {
+  const all = getRecords();
+  const k = recKey(rwy);
+  const prev = all[k];
+  const isBest = !prev || s.total > prev.best;
+  all[k] = { best: Math.max(s.total, prev?.best ?? 0), count: (prev?.count ?? 0) + 1, last: s.total, date: new Date().toISOString().slice(0, 10) };
+  store.set('records', all);
+  const stats = store.get('stats', { flights: 0, landings: 0 });
+  stats.landings = (stats.landings || 0) + 1;
+  store.set('stats', stats);
+  return { isBest, prevBest: prev?.best ?? null };
+}
+function showRecords() {
+  const el = $('records');
+  const all = getRecords();
+  const stats = store.get('stats', { flights: 0, landings: 0 });
+  const ac = AIRCRAFT[state.acId];
+  const mine = Object.entries(all).filter(([k]) => k.startsWith(state.acId + '|')).sort((a, b) => b[1].best - a[1].best).slice(0, 3);
+  if (!stats.flights && !mine.length) { el.hidden = true; return; }
+  const aptName = (icao) => AIRPORTS[icao]?.name || icao;
+  el.innerHTML = `<b>내 기록</b> · 비행 ${stats.flights || 0}회 · 착륙 ${stats.landings || 0}회`
+    + (mine.length ? `<br>${ac.airline} ${ac.type} 최고 점수: ` + mine.map(([k, v]) => { const [, icao, rn] = k.split('|'); return `${aptName(icao)} ${rn} <b>${v.best}점</b>`; }).join(' · ') : '');
+  el.hidden = false;
+}
+
+// ======================= 처음 하는 분 안내 =======================
+const COACH = [
+  ['하늘길에 오신 것을 환영합니다', '<p>실제 공항과 지형 위에서 대형 여객기를 조종합니다.</p><p>처음이라면 <b>[자동비행]</b>(키보드 <kbd>Y</kbd>)을 눌러 보세요. 이륙부터 착륙까지 비행기가 스스로 날아가며, 그동안 <kbd>C</kbd> 로 시점을 바꿔 가며 구경할 수 있습니다.</p>'],
+  ['직접 이륙하기', '<p>① 추력을 최대로: <kbd>Home</kbd> 또는 <kbd>+</kbd> 길게 (주차 브레이크는 자동으로 풀립니다)<br>② 속도계에 <b>VR</b> 표시가 지나가면 <kbd>↓</kbd> 또는 <kbd>S</kbd> 로 천천히 기수를 듭니다<br>③ 뜨고 나면 <kbd>G</kbd> 로 바퀴를 올립니다</p><p class="note">터치 기기: 오른쪽 아래 막대가 추력, 동그라미가 조종간입니다.</p>'],
+  ['착륙하기', '<p>메뉴의 <b>착륙 연습</b>은 활주로 10해리(약 18km) 앞에서 시작합니다. 계기판의 마름모(활공각)를 가운데에 맞추며 내려가세요.</p><p>바퀴(<kbd>G</kbd>)와 플랩(<kbd>F</kbd>)을 내리고, 땅에 닿으면 역추력(<kbd>R</kbd>)과 브레이크(<kbd>B</kbd>)로 멈춥니다. 착륙하면 점수가 나오고 기록이 저장됩니다.</p>'],
+  ['언제든 도움말', '<p>화면 위 <b>?</b> 버튼이나 <kbd>F1</kbd> 로 조작법을, <kbd>Esc</kbd> 로 일시정지를 엽니다. 소리는 <kbd>M</kbd>, 계기판 숨기기는 <kbd>H</kbd>.</p><p>즐거운 비행 되세요!</p>'],
+];
+let coachI = 0, coachDone = null;
+function openCoach(onDone) {
+  coachI = 0; coachDone = onDone || null;
+  renderCoach();
+  $('coach').hidden = false;
+  $('coach-next').focus();
+}
+function renderCoach() {
+  const [title, body] = COACH[coachI];
+  $('coach-step').textContent = `${coachI + 1} / ${COACH.length}`;
+  $('coach-title').textContent = title;
+  $('coach-body').innerHTML = body;
+  $('coach-next').textContent = coachI === COACH.length - 1 ? '시작하기' : '다음';
+}
+function closeCoach() {
+  $('coach').hidden = true;
+  store.set('coachSeen', true);
+  const f = coachDone; coachDone = null;
+  if (f) f();
+}
+
+// ======================= 오류 화면 =======================
+function showError(title, detail) {
+  $('loading').hidden = true;
+  $('err-title').textContent = title;
+  $('err-msg').textContent = detail;
+  $('err-retry').hidden = false;
+  $('err-menu').hidden = false;
+  $('error').hidden = false;
+  $('err-retry').onclick = () => { store.set('autostart', true); location.reload(); };
+  $('err-menu').onclick = () => { $('error').hidden = true; toMenu(); };
+  $('err-retry').focus();
+}
+function explainError(e) {
+  const m = String(e && e.message || e || '');
+  if (!navigator.onLine) return ['인터넷 연결이 끊겼습니다', '위성사진과 지형을 받아 오려면 인터넷 연결이 필요합니다. 연결한 뒤 [다시 시도]를 눌러 주세요.'];
+  if (/WebGL|webgl|context/i.test(m)) return ['3D 그래픽을 쓸 수 없습니다', '이 브라우저나 기기에서 WebGL(3D 그래픽)을 쓸 수 없습니다. Chrome·Edge·Safari 최신 버전에서, 하드웨어 가속을 켠 채로 열어 주세요.'];
+  if (/401|403|token|Unauthorized|Forbidden/i.test(m)) return ['지도 서비스에 접속하지 못했습니다', '위성사진·지형 서비스 인증에 실패했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 게임 제공처에 알려 주세요.'];
+  return ['비행을 준비하지 못했습니다', '지형이나 항공기 자료를 받아 오는 중 문제가 생겼습니다. 인터넷 연결을 확인하고 [다시 시도]를 눌러 주세요. (자세한 내용: ' + m.slice(0, 160) + ')'];
+}
+
+const TIPS = [
+  '팁: [자동비행](Y)을 켜면 이륙부터 착륙까지 비행기가 알아서 날아갑니다.',
+  '팁: Shift 키를 누른 채 조종하면 더 섬세하게 움직입니다.',
+  '팁: 시간 배속(T)으로 순항 구간을 빨리 지나갈 수 있습니다. 낮은 고도에서는 4배속까지만 됩니다.',
+  '팁: 착륙 직전 «Retard»(에어버스) 안내가 들리면 추력을 끝까지 줄이세요.',
+  '팁: 계기판이 화면을 가리면 H 로 숨길 수 있습니다.',
+  '팁: 화질이 끊기면 메뉴에서 화질을 «낮음», 건물을 «끄기»로 바꿔 보세요.',
+];
 
 // ======================= 비행 준비 =======================
 async function ensureView(msg) {
@@ -108,7 +200,7 @@ async function ensureView(msg) {
       return { lat: a.lat * DEG, lon: a.lon * DEG, N: gs.reduce((s, g) => s + g.geoidN, 0) / gs.length };
     });
     view.viewer.scene.preUpdate.addEventListener(frame);
-    try { meta = await (await fetch('models/models.json?v=202609291420', { cache: 'no-cache' })).json(); } catch { meta = {}; }
+    try { meta = await (await fetch('models/models.json?v=202612091700', { cache: 'no-cache' })).json(); } catch { meta = {}; }
   }
   await viewReady;
   return Object.values(runways);
@@ -151,8 +243,9 @@ async function startFlight() {
   audio.start();
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   $('menu').hidden = true;
-  $('result').hidden = true; $('pause').hidden = true;
+  $('result').hidden = true; $('pause').hidden = true; $('error').hidden = true;
   $('loading').hidden = false;
+  $('load-tip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
   const msg = (m) => { $('load-msg').textContent = m; };
   try {
     msg('지형·위성사진 준비 중…');
@@ -181,7 +274,7 @@ async function startFlight() {
     const m = meta[ac.id];
     sim = new Sim({ ac, meta: m, env, dep, dest, cruiseFt, start, routeKm });
     scenario = { ac, dep, dest, cruiseFt, label, start };
-    try { await view.loadAircraft(ac.model + '?v=' + (m?.version || '202609291420'), m); } catch (e) { console.warn('모델 없음', e); }
+    await view.loadAircraft(ac.model + '?v=' + (m?.version || '202612091700'), m);
     if (dest) view.makePapi(dest);
     view.makeRunwayLights(all);
     towerCache = null;
@@ -200,12 +293,20 @@ async function startFlight() {
     controls.enabled = true;
     document.body.classList.toggle('touch', isTouch());
     $('touch').hidden = !isTouch();
-    if (start === 'runway') {
-      flash('출발 준비 완료 — [자동비행] 또는 추력 최대(Home / + 길게, 주차 브레이크 자동 해제)', '', 7000);
-    } else flash('최종접근 10NM — 활공각을 따라 내려가세요. 자동착륙: [자동비행]', '', 6000);
+    const stats = store.get('stats', { flights: 0, landings: 0 });
+    stats.flights = (stats.flights || 0) + 1;
+    store.set('stats', stats);
+    const greet = () => {
+      if (start === 'runway') {
+        flash('출발 준비 완료 — [자동비행] 또는 추력 최대(Home / + 길게, 주차 브레이크 자동 해제)', '', 7000);
+      } else flash('최종접근 10NM — 활공각을 따라 내려가세요. 자동착륙: [자동비행]', '', 6000);
+    };
+    if (!store.get('coachSeen', false)) { togglePause(true, true); openCoach(() => { togglePause(false); greet(); }); }
+    else greet();
   } catch (e) {
     console.error(e);
-    msg('오류: ' + e.message);
+    const [title, detail] = explainError(e);
+    showError(title, detail);
   }
 }
 
@@ -261,8 +362,16 @@ function onAction(name, arg) {
       break;
     }
     case 'hidepanel': togglePanel(); break;
-    case 'pause': togglePause(); break;
-    case 'help': $('help').hidden = !$('help').hidden; break;
+    case 'pause':
+      // Esc: 열린 안내 창이 있으면 그것부터 닫기
+      if (!$('help').hidden) { $('help').hidden = true; break; }
+      if (!$('credits').hidden) { $('credits').hidden = true; break; }
+      if (!$('coach').hidden) { closeCoach(); break; }
+      if (!$('result').hidden || !$('error').hidden) break;
+      togglePause();
+      break;
+    case 'help': $('help').hidden = !$('help').hidden; if (!$('help').hidden) $('help-close').focus(); break;
+    case 'sound': setSound(!audio.on); flash(audio.on ? '소리 켜짐' : '소리 꺼짐'); break;
     case 'app': armApp(); break;
     case 'auto':
       sim.action('auto');
@@ -336,10 +445,24 @@ function togglePanel(force) {
   }
 }
 
-function togglePause(force) {
+function togglePause(force, silent) {
   paused = force ?? !paused;
-  $('pause').hidden = !paused;
-  view.viewer.clock.shouldAnimate = !paused;
+  $('pause').hidden = !paused || !!silent;
+  if (view.viewer) view.viewer.clock.shouldAnimate = !paused;
+  if (paused && !silent) $('btn-resume').focus();
+}
+
+function setSound(on) {
+  audio.setOn(on);
+  store.set('sound', on);
+  $('opt-sound').value = on ? 'on' : 'off';
+  $('btn-sound').textContent = on ? '🔊' : '🔇';
+  $('btn-sound').setAttribute('aria-label', on ? '소리 끄기' : '소리 켜기');
+}
+function setTextSize(v) {
+  document.body.classList.toggle('big-text', v === 'large');
+  $('opt-text').value = v;
+  store.set('textSize', v);
 }
 
 // ======================= MCP 패널 =======================
@@ -419,6 +542,9 @@ function updatePanel() {
 let flashTimer = null;
 function flash(text, cls = '', ms = 2600) {
   const el = $('msg');
+  // 자동조종 패널이 보이면 그 바로 아래에 (패널 줄 수가 화면 폭에 따라 달라지므로 매번 계산)
+  const mcp = $('mcp').getBoundingClientRect();
+  el.style.top = mcp.height > 0 && !matchMedia('(max-height: 520px)').matches ? Math.round(mcp.bottom + 10) + 'px' : '';
   el.textContent = text; el.className = 'show ' + cls;
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => { el.className = cls; }, ms);
@@ -521,22 +647,27 @@ function showLanding() {
   if (!rwy) return;
   const vref = sim.ap.vref();
   const s = scoreLanding(td, rwy, vref, sim.fm.tailStruck);
+  const rec = saveRecord(rwy, s);
+  $('res-best').textContent = rec.isBest ? (rec.prevBest == null ? '이 활주로 첫 착륙 기록이 저장되었습니다.' : `최고 기록 경신! (이전 ${rec.prevBest}점)`) : `이 활주로 최고 기록: ${getRecords()[recKey(rwy)].best}점`;
   $('res-title').textContent = `착륙 — ${rwy.apt.name} ${rwy.name}`;
   $('res-score').innerHTML = `${s.total}<small>${s.grade}</small>`;
   $('res-table').innerHTML = s.items.map((i) => `<tr><td>${i[0]}</td><td>${i[1]}</td><td>${i[2]}/${i[3]}</td></tr>`).join('')
     + (s.notes.length ? `<tr><td colspan="3" style="color:#ffb020">${s.notes.join(' · ')}</td></tr>` : '');
   $('res-continue').hidden = false;
   $('result').hidden = false;
+  $('res-continue').focus();
   audio.say(s.total >= 75 ? 'Nice landing' : 'Landing', 'land', 5);
 }
 
 function showCrash(reason) {
   $('res-title').textContent = '사고';
+  $('res-best').textContent = '[다시 하기]로 같은 조건에서 바로 다시 시작할 수 있습니다.';
   $('res-score').innerHTML = `<span style="color:#ff4d4d;font-size:30px">${reason}</span>`;
   $('res-table').innerHTML = '';
   $('res-continue').hidden = true;
   $('result').hidden = false;
   controls.enabled = true;
+  $('res-restart').focus();
 }
 
 // ======================= 루프 =======================
@@ -635,10 +766,31 @@ function wire() {
   $('btn-panel').onclick = () => togglePanel();
   togglePanel(store.get('hidePanel', false));
   $('btn-time').onclick = () => onAction('timescale', timeScale >= 16 ? -4 : 1);
-  $('btn-sound').onclick = () => { audio.setOn(!audio.on); $('btn-sound').textContent = audio.on ? '🔊' : '🔈'; };
-  $('btn-help').onclick = () => { $('help').hidden = false; };
-  $('link-help').onclick = (e) => { e.preventDefault(); $('help').hidden = false; };
+  $('btn-sound').onclick = () => setSound(!audio.on);
+  setSound(store.get('sound', true));
+  $('opt-sound').addEventListener('change', () => setSound($('opt-sound').value === 'on'));
+  setTextSize(store.get('textSize', 'normal'));
+  $('opt-text').addEventListener('change', () => setTextSize($('opt-text').value));
+  const openHelp = () => { $('help').hidden = false; $('help-close').focus(); };
+  $('btn-help').onclick = openHelp;
+  $('link-help').onclick = (e) => { e.preventDefault(); openHelp(); };
   $('help-close').onclick = () => { $('help').hidden = true; };
+  $('help-tutorial').onclick = () => { $('help').hidden = true; openCoach(); };
+  $('link-tutorial').onclick = (e) => { e.preventDefault(); openCoach(() => $('btn-start').focus()); };
+  $('link-credits').onclick = (e) => { e.preventDefault(); $('credits').hidden = false; $('credits-close').focus(); };
+  $('credits-close').onclick = () => { $('credits').hidden = true; };
+  $('coach-next').onclick = () => { if (coachI < COACH.length - 1) { coachI++; renderCoach(); $('coach-next').focus(); } else closeCoach(); };
+  $('coach-skip').onclick = () => closeCoach();
+  // 메뉴 화면에서도 Esc 로 안내 창 닫기 (비행 중에는 조작 처리기가 맡음)
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape' || controls.enabled) return;
+    for (const id of ['help', 'credits']) if (!$(id).hidden) { $(id).hidden = true; return; }
+    if (!$('coach').hidden) closeCoach();
+  });
+  // 다른 탭·앱으로 가면 자동 일시정지 (비행 중일 때만)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && sim && $('menu').hidden && !paused && $('result').hidden) togglePause(true);
+  });
   $('btn-pause').onclick = () => togglePause();
   $('btn-resume').onclick = () => togglePause(false);
   $('btn-restart').onclick = () => { togglePause(false); startFlight(); };
@@ -650,7 +802,7 @@ function wire() {
 
 function toMenu() {
   paused = true;
-  $('pause').hidden = true; $('result').hidden = true; $('hud').hidden = true;
+  $('pause').hidden = true; $('result').hidden = true; $('hud').hidden = true; $('error').hidden = true; $('loading').hidden = true;
   $('menu').hidden = false;
   controls.enabled = false;
   buildMenu();
@@ -658,6 +810,7 @@ function toMenu() {
 
 wire();
 if (store.get('autostart', false)) { store.set('autostart', false); startFlight(); }
+else { $('menu').hidden = false; $('btn-start').focus({ preventScroll: true }); }
 // 브라우저는 사용자 조작 뒤에만 소리를 허용 → 첫 클릭·키 입력 때 소리 시작
 for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => audio.start(), { once: true });
 // 디버그용 접근 (콘솔)

@@ -3,8 +3,8 @@
 // 병진운동: 양력·항력·측력·추력·중력·지면반력을 모두 계산해 적분(물리)
 // 회전운동: 비행제어컴퓨터(fbw.js)가 요구한 각속도를 1차 지연으로 따라감
 
-import { v3, quat, enu, ecefToGeodetic, geodeticToEcef, attitudeToQuat, quatToAttitude, DEG, KT, clamp } from './geo.js?v=202609291420';
-import { isa, tasToCas, RHO0 } from './atmosphere.js?v=202609291420';
+import { v3, quat, enu, ecefToGeodetic, geodeticToEcef, attitudeToQuat, quatToAttitude, DEG, KT, clamp } from './geo.js?v=202612091700';
+import { isa, tasToCas, RHO0 } from './atmosphere.js?v=202612091700';
 
 const G0 = 9.80665;
 const LB_PER_LBFH = 2.8325e-5; // 1 lb/(lbf·h) = kg/(N·s)
@@ -15,8 +15,8 @@ export const gltfToBody = (p) => [p[2], -p[0], -p[1]];
 // 모델 정보가 없을 때(Node 테스트) 치수로 추정한 바퀴 위치 (glTF 좌표)
 export function defaultMeta(ac) {
   const L = ac.dims.length;
-  const gh = ac.id === 'ke-a380' ? 7.6 : 5.9;       // 동체 중심의 지상고 (추정)
-  const wb = { 'ke-a380': 30.4, 'ke-b77w': 31.2, 'oz-a359': 28.7, 'oz-b772': 25.9 }[ac.id] || L * 0.42;
+  const gh = ac.id === 'hg-a380' ? 7.6 : 5.9;       // 동체 중심의 지상고 (추정)
+  const wb = { 'hg-a380': 30.4, 'hg-b77w': 31.2, 'ne-a359': 28.7, 'ne-b772': 25.9 }[ac.id] || L * 0.42;
   const xm = -2.2;
   return {
     gear: {
