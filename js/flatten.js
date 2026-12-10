@@ -5,7 +5,7 @@
 //   공항 표면 = 활주로 끝 공식 표고(AIP) + 지오이드 높이(원본 지형 중앙값으로 추정)로 만든 평면,
 //   활주로 주변은 그 활주로의 표고 직선(양 끝 AIP 표고)을 그대로 사용
 
-import { destPoint } from './geo.js?v=202612102045';
+import { destPoint } from './geo.js?v=202612110203';
 
 const R = 6371008.8;
 const BAND = 300;       // 경계 밖 연결 폭 (m)

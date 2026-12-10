@@ -1,4 +1,4 @@
-import { VOICE } from '../data/voice-map.js?v=202612102045';
+import { VOICE } from '../data/voice-map.js?v=202612110203';
 // 소리: 엔진음(합성) · 바람 · 경고음 · 음성 콜아웃(브라우저 음성합성)
 export class Audio {
   constructor() {
@@ -151,11 +151,19 @@ export class Audio {
     if (b && b !== 1) { go(b); return true; }
     if (!b) {
       V[id] = 1;
+      // 늦게 도착한 파일은 틀지 않음 (안정성 12-10): 받는 사이 메뉴로 나갔거나(voiceStop) 2.5초 넘게 걸렸으면 글자는 이미 지나감 — 다음을 위해 담아만 둠
+      const gen = this._vgen || 0, t0 = performance.now();
       fetch(`data/voice/${id}.m4a`).then((r) => { if (!r.ok) throw 0; return r.arrayBuffer(); })
         .then((a) => new Promise((ok, no) => this.ctx.decodeAudioData(a, ok, no)))
-        .then((buf) => { V[id] = buf; go(buf); }).catch(() => { delete V[id]; });
+        .then((buf) => { V[id] = buf; if (gen === (this._vgen || 0) && performance.now() - t0 < 2500) go(buf); }).catch(() => { delete V[id]; });
     }
     return true;
+  }
+  // 하던 대사 끊기 — 메뉴로 나가거나 비행을 새로 시작할 때 (전에는 메뉴에서도 지난 비행의 대사가 끝까지 나옴)
+  voiceStop() {
+    this._vgen = (this._vgen || 0) + 1;
+    try { this.vsrc && this.vsrc.stop(); } catch (e) { /* 이미 끝남 */ }
+    this.vsrc = null;
   }
   radio() { this.burst({ type: 'bandpass', f: 1800, q: 1.5, dur: 0.09, vol: 0.1 }); this.tone([1250], 0.04, 'square', 0.03); }
   radioEnd() { this.burst({ type: 'bandpass', f: 2400, q: 2, dur: 0.035, vol: 0.05 }); }

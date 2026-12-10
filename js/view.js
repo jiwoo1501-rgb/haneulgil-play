@@ -1,10 +1,10 @@
 /* global Cesium */
 // Cesium 화면: 지구·지형·건물, 항공기 모델, 조명, 카메라 시점, PAPI
-import { CESIUM_TOKEN } from './config.js?v=202612102045';
-import { v3, quat, enu, geodeticToEcef, ecefToGeodetic, DEG, clamp, angDiff, destPoint, distBrg } from './geo.js?v=202612102045';
-import { rwyRel } from './nav.js?v=202612102045';
-import { FlatTerrainProvider, sampleRunway, buildAirportZone } from './flatten.js?v=202612102045';
-import { AIRPORT_AREAS } from '../data/airport-areas.js?v=202612102045';
+import { CESIUM_TOKEN } from './config.js?v=202612110203';
+import { v3, quat, enu, geodeticToEcef, ecefToGeodetic, DEG, clamp, angDiff, destPoint, distBrg } from './geo.js?v=202612110203';
+import { rwyRel } from './nav.js?v=202612110203';
+import { FlatTerrainProvider, sampleRunway, buildAirportZone } from './flatten.js?v=202612110203';
+import { AIRPORT_AREAS } from '../data/airport-areas.js?v=202612110203';
 
 const C3 = (a) => new Cesium.Cartesian3(a[0], a[1], a[2]);
 
@@ -328,6 +328,29 @@ export class View {
     const c = this._carto;
     c.longitude = lon; c.latitude = lat; c.height = 0;
     return this.scene.globe.getHeight(c);
+  }
+
+  // 이 위치에 «실제로 받은» 지형 자료가 몇 단계까지 있는지 (안정성 12-10). 못 받은 타일은 Cesium 이 윗단계를 늘려 채우는데(upsampling),
+  //  그러면 getHeight 가 수백 km 짜리 삼각형에서 보간한 엉뚱한 높이를 줌 (실측: 타일 차단 시 제주 앞바다가 920 m → 시작 0.5초 만에 «지면 충돌»).
+  //  Cesium 내부 타일 트리를 읽으므로(버전 1.145 고정) 구조가 다르면 null(모름) — 그때는 전과 같이 동작
+  terrainLevel(lat, lon) {
+    try {
+      const c = this._carto2 || (this._carto2 = new Cesium.Cartographic());
+      c.longitude = lon; c.latitude = lat; c.height = 0;
+      const roots = this.scene.globe._surface._levelZeroTiles;
+      if (!roots) return null;
+      let tile = null, best = -1;
+      for (const t of roots) if (Cesium.Rectangle.contains(t.rectangle, c)) { tile = t; break; }
+      if (!tile) return null;
+      while (tile) {
+        const td = tile.data && tile.data.renderedMesh ? tile.data.terrainData : null;
+        if (td && !(td.wasCreatedByUpsampling && td.wasCreatedByUpsampling())) best = tile.level;
+        let next = null;
+        for (const k of [tile._southwestChild, tile._southeastChild, tile._northwestChild, tile._northeastChild]) if (k && Cesium.Rectangle.contains(k.rectangle, c)) { next = k; break; }
+        tile = next;
+      }
+      return best;
+    } catch (e) { return null; }
   }
 
   // ---------- 항공기 ----------

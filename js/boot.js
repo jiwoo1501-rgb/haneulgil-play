@@ -23,7 +23,7 @@ if (!window.Cesium) {
       ? '지금 오프라인 상태입니다. 하늘길은 위성사진과 지형을 인터넷에서 실시간으로 받아 오기 때문에 연결이 필요합니다. 연결한 뒤 [다시 시도]를 눌러 주세요.'
       : '3D 지구 화면 엔진을 불러오지 못했습니다. 인터넷 연결이나 회사·학교 방화벽을 확인한 뒤 [다시 시도]를 눌러 주세요.');
 } else {
-  import('./main.js?v=202612102045')
+  import('./main.js?v=202612110203')
     .then(() => { $('boot').hidden = true; try { sessionStorage.removeItem('skysim.bootRetry'); } catch { /* 저장 불가 */ } })
     .catch((e) => {
       console.error(e);

@@ -1,8 +1,8 @@
 // 무선 교신: 비행 중 #radio 칸에 초상 + 이름·호출부호 + 대사를 한 번에 하나씩 보여 줌
 //  goals.js 와 같은 방식 — 0.15초 틱에서 조건만 확인하고, DOM 은 말이 바뀔 때만 씀 (매 프레임 쓰기 없음)
-import { LINES, pick } from '../data/dialogue.js?v=202612102045';
-import { CREW, setPortrait } from './crew.js?v=202612102045';
-import { FT, KT, FPM, DEG } from './geo.js?v=202612102045';
+import { LINES, pick } from '../data/dialogue.js?v=202612110203';
+import { CREW, setPortrait } from './crew.js?v=202612110203';
+import { FT, KT, FPM, DEG } from './geo.js?v=202612110203';
 
 const $ = (id) => document.getElementById(id);
 
@@ -86,6 +86,7 @@ export class Radio {
   clear() {
     this.q = []; this.cur = null; this.left = 0; this.gap = 0; this.outT = 0; this.t = 0;
     this.seen.clear(); this.cool = {}; this.log = [];
+    this.audio.voiceStop && this.audio.voiceStop();
     const el = $('radio');
     if (el) { el.hidden = true; el.className = ''; }
   }

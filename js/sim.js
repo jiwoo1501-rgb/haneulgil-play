@@ -1,12 +1,12 @@
 // 시뮬레이션 묶음: 물리 + 비행제어 + 자동조종 + 자동비행 + 조종사 입력
-import { FlightModel } from './physics.js?v=202612102045';
-import { FlightControl } from './fbw.js?v=202612102045';
-import { Autopilot } from './autopilot.js?v=202612102045';
-import { AutoFlight } from './fms.js?v=202612102045';
-import { DEG, KT, FT, NM, FPM, clamp, destPoint, distBrg, enu } from './geo.js?v=202612102045';
-import { rwyRel, rwySurfaceH, finalFix, GS_ANGLE, GPI, toMag } from './nav.js?v=202612102045';
-import { planWeights } from '../data/aircraft.js?v=202612102045';
-import { thrustLapse } from './physics.js?v=202612102045';
+import { FlightModel } from './physics.js?v=202612110203';
+import { FlightControl } from './fbw.js?v=202612110203';
+import { Autopilot } from './autopilot.js?v=202612110203';
+import { AutoFlight } from './fms.js?v=202612110203';
+import { DEG, KT, FT, NM, FPM, clamp, destPoint, distBrg, enu } from './geo.js?v=202612110203';
+import { rwyRel, rwySurfaceH, finalFix, GS_ANGLE, GPI, toMag } from './nav.js?v=202612110203';
+import { planWeights } from '../data/aircraft.js?v=202612110203';
+import { thrustLapse } from './physics.js?v=202612110203';
 
 const G0 = 9.80665;
 

@@ -1,7 +1,7 @@
 // 커리어 도우미: 등급·장 해금·다음 임무·오늘의 운항(날짜 씨앗)·승객 만족도 — 화면을 건드리지 않는 계산만
-import { RANKS, CHAPTERS, MISSIONS } from '../data/missions.js?v=202612102045';
-import { AIRPORTS } from '../data/airports.js?v=202612102045';
-import { AIRCRAFT, AIRCRAFT_ORDER } from '../data/aircraft.js?v=202612102045';
+import { RANKS, CHAPTERS, MISSIONS } from '../data/missions.js?v=202612110203';
+import { AIRPORTS } from '../data/airports.js?v=202612110203';
+import { AIRCRAFT, AIRCRAFT_ORDER } from '../data/aircraft.js?v=202612110203';
 
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -62,7 +62,7 @@ export function dailyMission(dateStr = today()) {
   const ac = AIRCRAFT[pickOf(AIRCRAFT_ORDER)];
   // 활주로 끝: A380 은 폭 60m 만
   const ends = [];
-  for (const a of Object.values(AIRPORTS)) for (const rw of a.runways) if (ac.id !== 'hg-a380' || rw.width >= 60) for (const e of rw.ends) ends.push([a.icao, e.name]);
+  for (const a of Object.values(AIRPORTS)) for (const rw of a.runways) if (ac.id !== 'hg-a380' || rw.width >= 60) for (const e of rw.ends) ends.push([a.icao, e.noFinal ? rw.ends.find((x) => x !== e).name : e.name]);   // 곧은 접근이 산에 막힌 끝(김해 18L·18R)은 같은 활주로 반대쪽 끝으로 (목록 길이는 그대로 — 다른 날의 편성은 안 바뀜)
   const [apt, rwy] = pickOf(ends);
   const time = pickOf(['8', '13', '13', '18.2', '21']);
   const sky = pickOf(['clear', 'few', 'few', 'many', 'rain']);

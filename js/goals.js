@@ -1,6 +1,6 @@
 // 비행 목표: 지금 할 일을 하나씩 보여 주고, 해내면 자동으로 체크 (튜토리얼 겸 진행 목표)
 // 조건은 비행 상태만 보고 판단하므로 자동비행·자동조종으로 해도 같이 체크된다.
-import { FT, KT } from './geo.js?v=202612102045';
+import { FT, KT } from './geo.js?v=202612110203';
 
 const T = (key, touch) => ({ key, touch: touch || key });
 

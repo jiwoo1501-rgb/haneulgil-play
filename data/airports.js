@@ -49,12 +49,14 @@ export const AIRPORTS = {
   RKPK: {
     icao: 'RKPK', iata: 'PUS', name: '김해국제공항', nameEn: 'Gimhae', city: '부산',
     lat: 35.179501, lon: 128.938004, elevFt: 6,
+    // noFinal: 북쪽에서 곧게 들어오는 3° 접근 길이 산(약 4.5NM 지점 528 m)에 막힘 — 실제로도 돌아 들어가는 접근만 있음.
+    //  착륙 연습·도착 활주로 선택과 오늘의 운항에서 뺌 (안정성 회차 12-10: 시작 0.4~6초 만에 지면 충돌)
     runways: [
       { id: '18L/36R', width: 46, ends: [
-        { name: '18L', lat: 35.19409942626953, lon: 128.93699645996094, elevFt: 8 },
+        { name: '18L', lat: 35.19409942626953, lon: 128.93699645996094, elevFt: 8, noFinal: true },
         { name: '36R', lat: 35.169498443603516, lon: 128.9409942626953, elevFt: 8 } ] },
       { id: '18R/36L', width: 60, ends: [
-        { name: '18R', lat: 35.19390106201172, lon: 128.93499755859375, elevFt: 12 },
+        { name: '18R', lat: 35.19390106201172, lon: 128.93499755859375, elevFt: 12, noFinal: true },
         { name: '36L', lat: 35.165199279785156, lon: 128.93899536132812, elevFt: 12 } ] },
     ],
   },

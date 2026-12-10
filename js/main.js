@@ -1,45 +1,68 @@
 /* global Cesium */
 // 하늘길 — 메뉴 · 비행 준비 · 게임 루프 · 계기/패널 연결
-import { AIRCRAFT, AIRCRAFT_ORDER, planWeights } from '../data/aircraft.js?v=202612102045';
-import { AIRPORTS, ROUTES } from '../data/airports.js?v=202612102045';
-import { View } from './view.js?v=202612102045';
-import { Hud } from './hud.js?v=202612102045';
-import { Controls } from './controls.js?v=202612102045';
-import { Audio } from './audio.js?v=202612102045';
-import { Sim, makeEnv } from './sim.js?v=202612102045';
-import { runwayGeom, rwyRel, finalFix, toMag, toTrue, GS_ANGLE, GPI } from './nav.js?v=202612102045';
-import { scoreLanding, scoreTakeoff } from './score.js?v=202612102045';
-import { DEG, KT, FT, FPM, NM, clamp, distBrg, angDiff, destPoint } from './geo.js?v=202612102045';
-import { machToCas } from './atmosphere.js?v=202612102045';
-import { makeGoals, stepGoals } from './goals.js?v=202612102045';
-import { CHAPTERS, MISSIONS, TIME_LABEL, SKY_LABEL, WIND_LABEL } from '../data/missions.js?v=202612102045';
-import { normCareer, missionStars, careerStars, rankOf, chapterOpen, nextMission, firstOpenMission, dailyMission, findMission, today, dayBefore, paxScore, MAX_STARS, AC_NEED, acNeed } from './career.js?v=202612102045';
-import { CREW, portrait, setPortrait } from './crew.js?v=202612102045';
-import { Radio, makeRadioScript, stepRadio } from './radio.js?v=202612102045';
-import { DEBRIEF, TIPS, pick } from '../data/dialogue.js?v=202612102045';
-import { BADGES, BADGE_ICO } from '../data/badges.js?v=202612102045';
+import { AIRCRAFT, AIRCRAFT_ORDER, planWeights } from '../data/aircraft.js?v=202612110203';
+import { AIRPORTS, ROUTES } from '../data/airports.js?v=202612110203';
+import { View } from './view.js?v=202612110203';
+import { Hud } from './hud.js?v=202612110203';
+import { Controls } from './controls.js?v=202612110203';
+import { Audio } from './audio.js?v=202612110203';
+import { Sim, makeEnv } from './sim.js?v=202612110203';
+import { runwayGeom, rwyRel, finalFix, toMag, toTrue, GS_ANGLE, GPI } from './nav.js?v=202612110203';
+import { scoreLanding, scoreTakeoff } from './score.js?v=202612110203';
+import { DEG, KT, FT, FPM, NM, clamp, distBrg, angDiff, destPoint } from './geo.js?v=202612110203';
+import { machToCas } from './atmosphere.js?v=202612110203';
+import { makeGoals, stepGoals } from './goals.js?v=202612110203';
+import { CHAPTERS, MISSIONS, TIME_LABEL, SKY_LABEL, WIND_LABEL } from '../data/missions.js?v=202612110203';
+import { normCareer, missionStars, careerStars, rankOf, chapterOpen, nextMission, firstOpenMission, dailyMission, findMission, today, dayBefore, paxScore, MAX_STARS, AC_NEED, acNeed } from './career.js?v=202612110203';
+import { CREW, portrait, setPortrait } from './crew.js?v=202612110203';
+import { Radio, makeRadioScript, stepRadio } from './radio.js?v=202612110203';
+import { DEBRIEF, TIPS, pick } from '../data/dialogue.js?v=202612110203';
+import { BADGES, BADGE_ICO } from '../data/badges.js?v=202612110203';
 
 const $ = (id) => document.getElementById(id);
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('skysim.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  // 저장값이 없거나·읽을 수 없거나·null 이면 기본값 (안정성 12-10: 글자 'null' 이 저장돼 있으면 null 이 그대로 나와 소리가 꺼지거나 메뉴가 멈춤)
+  get(k, d) { try { const v = localStorage.getItem('skysim.' + k); if (v == null) return d; const p = JSON.parse(v); return p == null ? d : p; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('skysim.' + k, JSON.stringify(v)); } catch { /* 저장 불가 */ } },
 };
 
 // 통계 저장값이 깨졌거나 null 이어도 메뉴가 뜨도록 (QA 12-10)
-function getStats() { const v = store.get('stats', null); return v && typeof v === 'object' && !Array.isArray(v) ? v : { flights: 0, landings: 0 }; }
+function getStats() {
+  const v = store.get('stats', null), n = (x) => (Number.isFinite(+x) && +x > 0 ? Math.floor(+x) : 0);
+  // 횟수가 숫자가 아니면 0 으로 (안정성 12-10: 'many' 같은 글자가 들어 있으면 «many1» 로 이어 붙던 것)
+  return v && typeof v === 'object' && !Array.isArray(v) ? { ...v, flights: n(v.flights), landings: n(v.landings) } : { flights: 0, landings: 0 };
+}
 
 // 예전 저장값(실제 항공사 이름이 들어간 기종 id) → 새 id
 const OLD_IDS = { 'ke-b77w': 'hg-b77w', 'ke-a380': 'hg-a380', 'oz-b772': 'ne-b772', 'oz-a359': 'ne-a359' };
-const savedAc = OLD_IDS[store.get('ac', '')] || store.get('ac', 'hg-b77w');
+const savedAc0 = store.get('ac', 'hg-b77w');
+const savedAc = (typeof savedAc0 === 'string' && Object.prototype.hasOwnProperty.call(OLD_IDS, savedAc0) && OLD_IDS[savedAc0]) || savedAc0;
+// 저장된 메뉴 선택값 검증 (안정성 12-10): 없는 공항·활주로·노선·거리가 저장돼 있으면(옛 판·깨진 값) 기본값으로
+//  — 전에는 없는 공항이면 메뉴를 만들다 멈췄고(빈 화면), 없는 활주로·거리면 비행 준비가 실패하거나 NaN 위치에서 시작함
+//  landing = 착륙에 쓰는 끝인가: 곧은 접근이 산에 막힌 끝(noFinal)은 뺌
+const own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);   // Object.hasOwn 은 옛 사파리(15.4 미만)에 없음
+const hasEnd = (icao, name, landing) => own(AIRPORTS, icao) && AIRPORTS[icao].runways.some((r) => r.ends.some((e) => e.name === name && !(landing && e.noFinal)));
+const defEnd = (icao) => AIRPORTS[icao].runways[0].ends[1].name;
+const sv = {
+  mode: store.get('mode', 'route'), freeRwy: store.get('freeRwy', '33L'), routeId: store.get('route', 'ICN-CJU'),
+  arrRwy: store.get('arrRwy', null), ldgApt: store.get('ldgApt', 'RKSI'), ldgRwy: store.get('ldgRwy', '33R'), ldgNm: +store.get('ldgNm', 5),
+};
+if (!['route', 'free', 'landing'].includes(sv.mode)) sv.mode = 'route';
+if (!hasEnd('RKSI', sv.freeRwy)) sv.freeRwy = '33L';
+if (!ROUTES.some((r) => r.id === sv.routeId)) sv.routeId = 'ICN-CJU';
+if (!hasEnd(ROUTES.find((r) => r.id === sv.routeId).to, sv.arrRwy, true)) sv.arrRwy = null;
+if (!own(AIRPORTS, sv.ldgApt)) sv.ldgApt = 'RKSI';
+if (!hasEnd(sv.ldgApt, sv.ldgRwy, true)) sv.ldgRwy = sv.ldgApt === 'RKSI' ? '33R' : defEnd(sv.ldgApt);
+if (sv.ldgNm !== 5 && sv.ldgNm !== 10) sv.ldgNm = 5;
 const state = {
-  acId: AIRCRAFT[savedAc] ? savedAc : 'hg-b77w',
-  mode: store.get('mode', 'route'),
-  freeRwy: store.get('freeRwy', '33L'),
-  routeId: store.get('route', 'ICN-CJU'),
-  arrRwy: store.get('arrRwy', null),
-  ldgApt: store.get('ldgApt', 'RKSI'),
-  ldgRwy: store.get('ldgRwy', '33R'),
-  ldgNm: store.get('ldgNm', 5),
+  acId: own(AIRCRAFT, savedAc) ? savedAc : 'hg-b77w',
+  mode: sv.mode,
+  freeRwy: sv.freeRwy,
+  routeId: sv.routeId,
+  arrRwy: sv.arrRwy,
+  ldgApt: sv.ldgApt,
+  ldgRwy: sv.ldgRwy,
+  ldgNm: sv.ldgNm,
   tab: store.get('tab', 'career') === 'free' ? 'free' : 'career',   // 메뉴 탭: 커리어 / 자유 비행
   missionId: null,                                                    // 커리어 탭에서 고른 임무
 };
@@ -67,6 +90,11 @@ let phaseI = 0, phaseTimer = 0, warnNow = false, liftAuto = null, tailFeat = fal
 //  low = 전파고도 1,000 ft 아래에서 자동비행·자동조종을 쓴 적 있음(1,000 ft 위로 다시 올라가면 지움) · tko = 활주(15 kt↑)~1,500 ft 사이에 쓴 적 있음
 const HAND_GATE_FT = 1000;
 let autoGate = { low: false, tko: false, tkoOpen: false, told: false };
+// 메뉴 미리 받기(prewarm) 예약 — 맨 아래 «새로고침 뒤 바로 시작»(autostart)이 startFlight 를 부를 때 이미 있어야 하므로 여기서 선언
+//  (안정성 12-10: 아래쪽 let 선언보다 먼저 불려 ReferenceError → 화질·건물 설정을 바꾸고 출발하거나 오류 화면 [다시 시도]를 누르면 빈 화면)
+let warmTimer = 0, warmGen = 0;
+// 비행 세대: 비행 시작·메뉴 복귀마다 +1 — 지난 비행이 걸어 둔 타이머(사고 창·바람 안내)가 새 화면에 끼어들지 않게 (안정성 12-10)
+let flightGen = 0;
 let tko = null;   // 이륙 훈련 임무의 기록 { maxCross, rotCas, vr, liftT, auto, done }
 
 const controls = new Controls((name, arg) => onAction(name, arg));
@@ -330,16 +358,16 @@ function buildMenu() {
     s.onchange = () => onChange(s.value);
     l.appendChild(s); o.appendChild(l);
   };
-  const ends = (icao) => AIRPORTS[icao].runways.flatMap((r) => r.ends.map((e) => [e.name, `${e.name} (${r.id.replace('/', ' / ')})`]));
+  const ends = (icao, landing) => AIRPORTS[icao].runways.flatMap((r) => r.ends.filter((e) => !(landing && e.noFinal)).map((e) => [e.name, `${e.name} (${r.id.replace('/', ' / ')})`]));
   if (state.mode === 'free') {
     sel('출발 활주로', ends('RKSI'), state.freeRwy, (v) => { state.freeRwy = v; store.set('freeRwy', v); });
   } else if (state.mode === 'route') {
     sel('노선', ROUTES.map((r) => [r.id, `${r.label} (${r.from}→${r.to})`]), state.routeId, (v) => { state.routeId = v; state.arrRwy = null; store.set('route', v); store.set('arrRwy', null); buildMenu(); });
     const r = ROUTES.find((x) => x.id === state.routeId) || ROUTES[0];
-    sel('도착 활주로', ends(r.to), state.arrRwy || r.arrRwy, (v) => { state.arrRwy = v; store.set('arrRwy', v); });
+    sel('도착 활주로', ends(r.to, true), state.arrRwy || r.arrRwy, (v) => { state.arrRwy = v; store.set('arrRwy', v); });
   } else {
     sel('공항', Object.values(AIRPORTS).map((a) => [a.icao, `${a.name} (${a.icao})`]), state.ldgApt, (v) => { state.ldgApt = v; state.ldgRwy = AIRPORTS[v].runways[0].ends[1].name; store.set('ldgApt', v); buildMenu(); });
-    sel('활주로', ends(state.ldgApt), state.ldgRwy, (v) => { state.ldgRwy = v; store.set('ldgRwy', v); });
+    sel('활주로', ends(state.ldgApt, true), state.ldgRwy, (v) => { state.ldgRwy = v; store.set('ldgRwy', v); });
     sel('시작 거리', [['5', '5NM — 빠른 연습 (약 2분)'], ['10', '10NM — 긴 접근 (약 4분)']], String(state.ldgNm), (v) => { state.ldgNm = +v; store.set('ldgNm', +v); buildMenu(); });
   }
   showRecords();
@@ -355,7 +383,12 @@ const MODE_ICO = {
 
 // ======================= 기록 (착륙 점수 저장) =======================
 function recKey(rwy) { return `${scenario ? scenario.ac.id : state.acId}|${rwy.icao}|${rwy.name}`; }
-function getRecords() { const r = store.get('records', {}); return r && typeof r === 'object' ? r : {}; }
+// 꼴이 맞는 항목만 (안정성 12-10: 값이 null·글자인 항목이 하나라도 있으면 메뉴를 만들다 멈춤 → 빈 화면)
+function getRecords() {
+  const r = store.get('records', {}), o = {};
+  if (r && typeof r === 'object' && !Array.isArray(r)) for (const [k, v] of Object.entries(r)) if (v && typeof v === 'object' && Number.isFinite(v.best)) o[k] = v;
+  return o;
+}
 function saveRecord(rwy, s) {
   const all = getRecords();
   const k = recKey(rwy);
@@ -498,14 +531,15 @@ async function ensureView(msg) {
   if (!viewReady) {
     buildRunways();
     viewReady = view.init('view', { quality: $('opt-q').value, buildings: $('opt-bld').value }, Object.values(runways), msg);
-    await viewReady;
+    // 실패하면 다음 [출발] 때 처음부터 다시 만듦 (안정성 12-10: 전에는 실패한 결과를 붙들고 있어, 연결이 돌아와도 새로고침 전까지 계속 «비행을 준비하지 못했습니다»)
+    try { await viewReady; } catch (e) { viewReady = null; try { view.destroy(); } catch { /* 만들다 만 화면 */ } throw e; }
     const all = Object.values(runways);
     geoidPts = Object.values(AIRPORTS).map((a) => {
       const gs = all.filter((g) => g.icao === a.icao);
       return { lat: a.lat * DEG, lon: a.lon * DEG, N: gs.reduce((s, g) => s + g.geoidN, 0) / gs.length };
     });
     view.viewer.scene.preUpdate.addEventListener(frame);
-    try { meta = await (await fetch('models/models.json?v=202612102045', { cache: 'no-cache' })).json(); } catch { meta = {}; }
+    try { meta = await (await fetch('models/models.json?v=202612110203', { cache: 'no-cache' })).json(); } catch { meta = {}; }
   }
   await viewReady;
   return Object.values(runways);
@@ -521,7 +555,9 @@ function terrainCached(lat, lon) {
   if (tq.h != null && Math.abs(lat - tq.lat) < 2.4e-6 * k && Math.abs(lon - tq.lon) < 3e-6 * k) return tq.h;
   let h = view.terrainHeight(lat, lon);
   const sea = geoidN(lat, lon);
-  if (h == null || h < sea - 40 || h > 3000) h = Math.max(sea, tq.h != null && Math.abs(lat - tq.lat) < 1e-3 ? tq.h : sea);
+  // 거친 타일(실제 자료 10단계 미만 = 한 장이 약 20 km 이상)만 있으면 높이를 믿지 않음 (안정성 12-10: 타일을 못 받으면 엉뚱하게 높은 값 → 시작하자마자 «지면 충돌»)
+  const lv = h == null ? null : view.terrainLevel(lat, lon);
+  if (h == null || h < sea - 40 || h > 3000 || (lv != null && lv < 10)) h = Math.max(sea, tq.h != null && Math.abs(lat - tq.lat) < 1e-3 ? tq.h : sea);
   tq = { lat, lon, h };
   return h;
 }
@@ -551,6 +587,10 @@ async function startFlight() {
   }
   audio.start();
   clearTimeout(warmTimer); warmGen++;
+  // 불러오는 동안은 물리·조작을 멈춤 (안정성 12-10): 전에는 새로고침 뒤 첫 비행·[다시 하기]에서 «주변 지형 불러오는 중» 동안
+  //  새 비행기가 조종 없이 날아가(실측 2.8초·35 ft, 느린 연결이면 최대 15초) 화면이 열릴 때 이미 내려가 있었고, 지난 비행의 사고 창이 새 비행에 뜨기도 함
+  const gen = ++flightGen;
+  paused = true; controls.enabled = false; goals = null;
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   $('menu').hidden = true;
   updMusic();
@@ -626,7 +666,7 @@ async function startFlight() {
     const cs = (ac.code === 'HG' ? '하늘길 ' : '노을 ') + csNum;
     const twrOf = (g) => aptShort(g.icao) + ' 타워';
     scenario = { ac, dep, dest, cruiseFt, label, start, windTxt, windSay, cs, twr: twrOf(dest || dep), mission: C.mission, cfg: C };
-    await view.loadAircraft(ac.model + '?v=' + (m?.version || '202612102045'), m);
+    await view.loadAircraft(ac.model + '?v=' + (m?.version || '202612110203'), m);
     if (dest) view.makePapi(dest);
     // 바람자루: 출발 활주로 시작점·도착 활주로 접지 구역 오른쪽 (활주로 끝에서 250 m, 가장자리에서 40 m)
     view.makeWindsocks([dep && [dep, dep.endLat, dep.endLon], dest && [dest, dest.lat, dest.lon]].filter(Boolean).map(([g, la, lo]) => {
@@ -687,11 +727,12 @@ async function startFlight() {
         flash(isTouch() ? '출발 준비 완료 — 추력 막대를 끝까지 올리거나 [자동비행]' : '출발 준비 완료 — 추력 최대(Home / + 길게) 또는 [자동비행](Y)', '', 6000);
       } else flash(`최종접근 ${C.ldgNm}NM — 활공각을 따라 내려가세요. 자동착륙: [자동비행]`, '', 6000);
       // 바람 안내: 항법 계기(ND)가 보이면 그 위치도 알려 줌 (휴대폰은 ND가 없음)
-      if (scenario.windTxt) setTimeout(() => flash(scenario.windTxt + ($('nd').offsetParent ? ' — 항법 계기 왼쪽 위 화살표' : ' — 바람 쪽으로 기수를 살짝 돌려 접근'), '', 4500), 6200);
+      if (scenario.windTxt) setTimeout(() => gen === flightGen && flash(scenario.windTxt + ($('nd').offsetParent ? ' — 항법 계기 왼쪽 위 화살표' : ' — 바람 쪽으로 기수를 살짝 돌려 접근'), '', 4500), 6200);
     };
     if (!store.get('coachSeen', false)) { togglePause(true, true); openWelcome(() => { togglePause(false); greet(); }); }
     else greet();
   } catch (e) {
+    if (gen !== flightGen) return;   // 그 사이 메뉴로 나갔거나 다른 비행을 시작함
     console.error(e);
     const [title, detail] = explainError(e);
     showError(title, detail);
@@ -861,6 +902,7 @@ function setSound(on) {
   $('btn-sound').setAttribute('aria-label', on ? '소리 끄기' : '소리 켜기');
 }
 function setTextSize(v) {
+  if (v !== 'large') v = 'normal';
   document.body.classList.toggle('big-text', v === 'large');
   $('opt-text').value = v;
   store.set('textSize', v);
@@ -886,12 +928,13 @@ function setupPanel() {
       let timer = null;
       const d = +b.dataset.d;
       b.addEventListener('pointerdown', (e) => {
+        clearInterval(timer);   // 두 손가락으로 겹쳐 누르면 앞 타이머가 남아 값이 끝없이 바뀌던 것 (안정성 12-10)
         bump(d, e.shiftKey);
         let n = 0;
         timer = setInterval(() => bump(d, ++n > 8), 110);
       });
       const stop = () => clearInterval(timer);
-      b.addEventListener('pointerup', stop); b.addEventListener('pointerleave', stop);
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, stop);   // pointercancel: 터치가 시스템 동작으로 끊길 때
     }
     k.addEventListener('wheel', (e) => { e.preventDefault(); bump(e.deltaY < 0 ? 1 : -1, e.shiftKey); }, { passive: false });
     k.querySelector('output').addEventListener('click', () => {
@@ -1078,7 +1121,7 @@ function handleEvents(events) {
       view.shake(1.6);
       const fade = $('fade'); fade.className = ''; void fade.offsetWidth; fade.className = 'crash';
       controls.enabled = false;
-      setTimeout(() => showCrash(e.reason), 1300);
+      { const gen = flightGen; setTimeout(() => { if (gen === flightGen) showCrash(e.reason); }, 1300); }
     } else if (e.type === 'tailstrike') {
       flash('꼬리가 활주로에 닿았습니다 (TAIL STRIKE)', 'bad', 4000);
       radio.say('tailstrike');
@@ -1527,7 +1570,11 @@ function wire() {
   // 메뉴 옵션 기억 (터치 기기는 처음에 화질 '낮음')
   for (const id of ['opt-time', 'opt-sky', 'opt-wind', 'opt-bld', 'opt-q']) {
     const saved = store.get(id, id === 'opt-q' && isTouch() ? 'low' : null);
-    if (saved != null) $(id).value = saved;
+    if (saved != null) {
+      $(id).value = saved;
+      // 목록에 없는 값(옛 판·깨진 값)이면 선택이 비어 버림 → 기본값으로 (안정성 12-10: 빈 시각 값으로 비행 준비 실패)
+      if ($(id).selectedIndex < 0) $(id).selectedIndex = Math.max(0, [...$(id).options].findIndex((o) => o.defaultSelected));
+    }
     $(id).addEventListener('change', () => store.set(id, $(id).value));
   }
   setupPanel();
@@ -1608,7 +1655,7 @@ function wire() {
 }
 
 function toMenu() {
-  paused = true;
+  paused = true; flightGen++;
   $('pause').hidden = true; $('result').hidden = true; $('hud').hidden = true; $('error').hidden = true; $('loading').hidden = true;
   $('res-restart').className = ''; $('fade').className = '';
   $('menu').hidden = false;
@@ -1665,7 +1712,6 @@ function prebuildView() {
 // 메뉴에서 고른 출발 위치의 지형·위성사진·건물 타일을 미리 받아 둠 (6회차)
 //  3D 화면이 메뉴에 가려 보이지 않을 때, 비행 시작 첫 화면과 같은 카메라로 타일이 다 올 때까지만 그리고 다시 멈춤
 //  → «비행 시작» 뒤 «주변 지형 불러오는 중» 대기가 짧아짐. 메뉴에서 노선·활주로를 바꾸면 1초 뒤 그 위치로 다시
-let warmTimer = 0, warmGen = 0;
 function startView() {
   const C = menuCfg();   // 커리어 탭이면 고른 임무의 출발 위치
   const L = AIRCRAFT[C.acId].dims.length;

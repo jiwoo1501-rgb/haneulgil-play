@@ -1,5 +1,5 @@
 // 조작 입력: 키보드 · 게임패드 · 터치
-import { clamp } from './geo.js?v=202612102045';
+import { clamp } from './geo.js?v=202612110203';
 
 export class Controls {
   constructor(onAction) {
@@ -118,7 +118,7 @@ export class Controls {
     };
     sl.addEventListener('pointerdown', (e) => { dragging = true; sl.setPointerCapture(e.pointerId); set(e); });
     sl.addEventListener('pointermove', (e) => { if (dragging) set(e); });
-    sl.addEventListener('pointerup', () => { dragging = false; });
+    for (const ev of ['pointerup', 'pointercancel']) sl.addEventListener(ev, () => { dragging = false; });
     this.updateTouchUi = () => {
       const v = Math.round(getLever() * 1000) / 1000;
       if (v === this._lastLever) return;   // 바뀔 때만 다시 그림
@@ -130,8 +130,8 @@ export class Controls {
       const a = b.dataset.a;
       if (a === 'brake') {
         b.addEventListener('pointerdown', () => this.keys.add('KeyB'));
-        b.addEventListener('pointerup', () => this.keys.delete('KeyB'));
-        b.addEventListener('pointerleave', () => this.keys.delete('KeyB'));
+        // pointercancel 포함 (안정성 12-10): 터치가 시스템 동작으로 끊기면 pointerup 이 오지 않아 브레이크가 걸린 채 남음
+        for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => this.keys.delete('KeyB'));
       } else {
         b.addEventListener('click', () => {
           if (a === 'gear') this.onAction('gear');

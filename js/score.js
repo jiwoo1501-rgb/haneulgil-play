@@ -1,6 +1,6 @@
 // 착륙 평가 (100점)
-import { DEG, KT } from './geo.js?v=202612102045';
-import { rwyRel } from './nav.js?v=202612102045';
+import { DEG, KT } from './geo.js?v=202612110203';
+import { rwyRel } from './nav.js?v=202612110203';
 
 const band = (v, steps) => { for (const [lim, pts] of steps) if (v <= lim) return pts; return 0; };
 

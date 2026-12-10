@@ -2,9 +2,9 @@
 // 켜져 있으면 자동조종 모드·목표값과 플랩·바퀴·스피드브레이크·역추력·자동브레이크를 알아서 조작
 // 조종사가 자동조종을 끄면 관리도 멈춤 (다시 켜면 현재 단계부터 이어서)
 
-import { DEG, KT, FT, FPM, NM, clamp } from './geo.js?v=202612102045';
-import { machToCas } from './atmosphere.js?v=202612102045';
-import { rwyRel, approachWaypoints, toMag, IF_HEIGHT, GS_ANGLE } from './nav.js?v=202612102045';
+import { DEG, KT, FT, FPM, NM, clamp } from './geo.js?v=202612110203';
+import { machToCas } from './atmosphere.js?v=202612110203';
+import { rwyRel, approachWaypoints, toMag, IF_HEIGHT, GS_ANGLE } from './nav.js?v=202612110203';
 
 export const PHASE_KO = {
   PREFLIGHT: '출발 준비', TAKEOFF: '이륙', CLIMB: '상승', CRUISE: '순항', DESCENT: '강하',
@@ -33,6 +33,9 @@ export class AutoFlight {
   start() {
     const { fm, ap, plan } = this;
     this.enabled = true;
+    // 목적지 없는 비행(자유 비행·이륙 훈련 뒤 계속 비행)에서 조종사가 APP 로 활주로를 잡아 둔 채 자동비행을 켜면 그 활주로를 목적지로 삼음
+    //  (안정성 12-10: 전에는 ap.dest 를 null 로 지워 버려 LOC 모드가 없는 활주로를 읽다 예외 → «Rendering has stopped» 로 게임이 멈춤)
+    if (!plan.dest && ap.dest) plan.dest = ap.dest;
     ap.dest = plan.dest;
     ap.dep = plan.dep;
     if (plan.dest) ap.setRoute(approachWaypoints(plan.dest));
