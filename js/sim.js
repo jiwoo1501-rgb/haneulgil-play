@@ -1,12 +1,12 @@
 // 시뮬레이션 묶음: 물리 + 비행제어 + 자동조종 + 자동비행 + 조종사 입력
-import { FlightModel } from './physics.js?v=202612091700';
-import { FlightControl } from './fbw.js?v=202612091700';
-import { Autopilot } from './autopilot.js?v=202612091700';
-import { AutoFlight } from './fms.js?v=202612091700';
-import { DEG, KT, FT, NM, FPM, clamp, destPoint, distBrg } from './geo.js?v=202612091700';
-import { rwyRel, rwySurfaceH, finalFix, GS_ANGLE, GPI, toMag } from './nav.js?v=202612091700';
-import { planWeights } from '../data/aircraft.js?v=202612091700';
-import { thrustLapse } from './physics.js?v=202612091700';
+import { FlightModel } from './physics.js?v=202612102045';
+import { FlightControl } from './fbw.js?v=202612102045';
+import { Autopilot } from './autopilot.js?v=202612102045';
+import { AutoFlight } from './fms.js?v=202612102045';
+import { DEG, KT, FT, NM, FPM, clamp, destPoint, distBrg, enu } from './geo.js?v=202612102045';
+import { rwyRel, rwySurfaceH, finalFix, GS_ANGLE, GPI, toMag } from './nav.js?v=202612102045';
+import { planWeights } from '../data/aircraft.js?v=202612102045';
+import { thrustLapse } from './physics.js?v=202612102045';
 
 const G0 = 9.80665;
 
@@ -104,6 +104,28 @@ export class Sim {
     Object.assign(d, { drag: D, thrustAvail: Tav, excess: (f * Tav - D) / W });
   }
 
+  // 바람: dir = 불어오는 방향(진북 기준 rad), kt = 평균 풍속, gust = 돌풍 폭(kt). 지면 가까이(10m)는 약 70%로 약해짐
+  setWind(w) { this.windCfg = w && w.kt > 0 ? { dir: w.dir, kt: w.kt, gust: w.gust || 0 } : null; this._wT = 1; if (!this.windCfg) this.fm.wind = [0, 0, 0]; }
+
+  _updWind(dt) {
+    const w = this.windCfg, fm = this.fm;
+    this._wT += dt;
+    if (this._wT < 0.05) return;   // 초당 20번이면 충분 (돌풍 주기 수 초)
+    this._wT = 0;
+    const t = this.time;
+    // 돌풍: 주기가 다른 사인 셋을 겹쳐 불규칙하게 (0 ~ gust)
+    const g = w.gust * Math.max(0, 0.5 + 0.3 * Math.sin(t * 0.83) + 0.25 * Math.sin(t * 2.1 + 1.3) + 0.2 * Math.sin(t * 0.31 + 4));
+    const ra = Math.max(0, fm.d?.ra ?? 300);
+    const prof = ra > 300 ? 1 : 0.7 + 0.3 * (ra / 300);   // 지면 경계층 (추정, 단순화)
+    const spd = (w.kt + g) * KT * prof;
+    const dir = w.dir + 0.08 * Math.sin(t * 0.47) * (w.gust > 0 ? 1 : 0);   // 돌풍 때 방향도 ±5° 흔들림
+    const { e, n } = enu(fm.d.lat, fm.d.lon);
+    const c = -spd * Math.cos(dir), s = -spd * Math.sin(dir);
+    const v = fm.wind;
+    for (let i = 0; i < 3; i++) v[i] = c * n[i] + s * e[i];
+    this.windNow = { dir, kt: spd / KT };
+  }
+
   emit(type, extra = {}) { this.events.push({ type, t: this.time, ...extra }); }
 
   drainEvents() {
@@ -156,6 +178,7 @@ export class Sim {
     const fm = this.fm, ap = this.ap, inp = this.input;
     if (fm.crashed) return;
     this.time += dt;
+    if (this.windCfg) this._updWind(dt);
     // 조종간을 크게 움직이면 자동조종 해제
     if (ap.ap && !fm.onGround && (Math.abs(inp.pitch) > 0.4 || Math.abs(inp.roll) > 0.4)) {
       ap.engage(false); this.fms.stop(); this.emit('apoff', { reason: 'stick' });

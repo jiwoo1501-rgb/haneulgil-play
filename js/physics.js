@@ -3,8 +3,8 @@
 // 병진운동: 양력·항력·측력·추력·중력·지면반력을 모두 계산해 적분(물리)
 // 회전운동: 비행제어컴퓨터(fbw.js)가 요구한 각속도를 1차 지연으로 따라감
 
-import { v3, quat, enu, ecefToGeodetic, geodeticToEcef, attitudeToQuat, quatToAttitude, DEG, KT, clamp } from './geo.js?v=202612091700';
-import { isa, tasToCas, RHO0 } from './atmosphere.js?v=202612091700';
+import { v3, quat, enu, ecefToGeodetic, geodeticToEcef, attitudeToQuat, quatToAttitude, DEG, KT, clamp } from './geo.js?v=202612102045';
+import { isa, tasToCas, RHO0 } from './atmosphere.js?v=202612102045';
 
 const G0 = 9.80665;
 const LB_PER_LBFH = 2.8325e-5; // 1 lb/(lbf·h) = kg/(N·s)
@@ -274,7 +274,13 @@ export class FlightModel {
         fLong = -push;
         this.v = v3.sub(this.v, v3.scale(fwdG, vF));
       }
-      const fSide = clamp((-vS * this.mass) / 0.12, -0.7 * N, 0.7 * N);
+      let fSide = clamp((-vS * this.mass) / 0.12, -0.7 * N, 0.7 * N);
+      // 옆으로 거의 안 움직이면 타이어 정지 마찰이 옆 힘(옆바람 등)을 다 받음 → 서 있는 비행기가 옆바람에 밀리지 않음 (7회차)
+      const pushS = v3.dot(F, rightG);
+      if (Math.abs(vS) < 0.3 && Math.abs(pushS) <= 0.7 * N) {
+        fSide = -pushS;
+        this.v = v3.sub(this.v, v3.scale(rightG, vS));
+      }
       F = v3.madd(F, fwdG, fLong);
       F = v3.madd(F, rightG, fSide);
       F = v3.madd(F, u, N);

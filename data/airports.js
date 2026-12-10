@@ -69,6 +69,13 @@ export const ROUTES = [
   { id: 'ICN-PUS', from: 'RKSI', to: 'RKPK', depRwy: '33L', arrRwy: '36L', cruiseFt: 31000, label: '인천 → 부산(김해)' },
   { id: 'GMP-CJU', from: 'RKSS', to: 'RKPC', depRwy: '32R', arrRwy: '07', cruiseFt: 29000, label: '김포 → 제주' },
   { id: 'CJU-ICN', from: 'RKPC', to: 'RKSI', depRwy: '07', arrRwy: '33R', cruiseFt: 34000, label: '제주 → 인천' },
+  // 아래 6개는 기존 4공항의 다른 조합 — 각각 node tools/test-physics.mjs <기종> --route=<id> 로 네 기종 모두 자동비행 완주를 확인하고 넣음 (2026-12-10)
+  { id: 'CJU-GMP', from: 'RKPC', to: 'RKSS', depRwy: '07', arrRwy: '14R', cruiseFt: 30000, label: '제주 → 김포' },
+  { id: 'PUS-ICN', from: 'RKPK', to: 'RKSI', depRwy: '36L', arrRwy: '33R', cruiseFt: 30000, label: '부산(김해) → 인천' },
+  { id: 'GMP-PUS', from: 'RKSS', to: 'RKPK', depRwy: '32R', arrRwy: '36L', cruiseFt: 27000, label: '김포 → 부산(김해)' },
+  { id: 'PUS-GMP', from: 'RKPK', to: 'RKSS', depRwy: '36L', arrRwy: '32L', cruiseFt: 28000, label: '부산(김해) → 김포' },
+  { id: 'PUS-CJU', from: 'RKPK', to: 'RKPC', depRwy: '36L', arrRwy: '07', cruiseFt: 24000, label: '부산(김해) → 제주' },
+  { id: 'CJU-PUS', from: 'RKPC', to: 'RKPK', depRwy: '07', arrRwy: '36L', cruiseFt: 25000, label: '제주 → 부산(김해)' },
 ];
 
 // 활주로 끝 이름으로 찾기 → { apt, rwy, end, opp }

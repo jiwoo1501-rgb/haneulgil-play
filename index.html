@@ -17,14 +17,25 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#050b14">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=B612+Mono:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Widgets/widgets.css">
-<link rel="stylesheet" href="css/style.css?v=202612091700">
-<script src="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Cesium.js" onerror="window.__cesiumFailed=true"></script>
+<!-- 7회차: 바깥 서버 스타일 2개(계기 글꼴·3D 엔진 위젯)는 첫 화면을 막지 않게 늦게 붙임 (계기 글꼴은 비행 화면에서만, 위젯 스타일은 3D 화면을 만들 때 필요 — 둘 다 그 전에 도착) -->
+<link href="https://fonts.googleapis.com/css2?family=B612+Mono:wght@400;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Widgets/widgets.css" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=B612+Mono:wght@400;700&display=swap" rel="stylesheet"></noscript>
+<link rel="stylesheet" href="css/style.css?v=202612102045">
+<!-- defer: 시작 화면을 먼저 그리고 3D 엔진(약 4MB)은 그 뒤에 해석 — boot.js(모듈)보다 먼저 실행되는 순서는 그대로 -->
+<script defer src="https://cdn.jsdelivr.net/npm/cesium@1.145.0/Build/Cesium/Cesium.js" onerror="window.__cesiumFailed=true"></script>
+<!-- 지형·위성사진 서버에 미리 연결 -->
+<link rel="preconnect" href="https://api.cesium.com" crossorigin>
+<link rel="preconnect" href="https://assets.ion.cesium.com" crossorigin>
 </head>
 <body>
 <div id="view"></div>
 <div id="cockpit-frame" hidden></div>
+<div id="cloudfog" aria-hidden="true"></div>
+<div id="rain" aria-hidden="true"></div>
+<div id="wsrain" aria-hidden="true"></div>
+<div id="wipers" aria-hidden="true"><i class="wl"></i><i class="wr"></i></div>
+<div id="fade" aria-hidden="true"></div>
 
 <!-- ===== 시작 화면 (게임 파일을 읽는 동안) ===== -->
 <section id="boot" class="screen">
@@ -52,11 +63,24 @@
 <section id="menu" class="screen" hidden>
   <div class="menu-wrap">
     <header class="brand">
-      <small>WEB FLIGHT SIMULATOR · KOREA</small>
-      <h1>하늘길</h1>
-      <p>실제 위성사진과 지형 위에서 대형 여객기를 이륙부터 착륙까지 조종합니다</p>
+      <div class="brand-text">
+        <small>WEB FLIGHT SIMULATOR · KOREA</small>
+        <h1>하늘길</h1>
+        <p>실제 위성사진과 지형 위에서 대형 여객기를 이륙부터 착륙까지 조종합니다</p>
+        <div id="pilot-card" class="pilot-card" aria-label="조종사 카드"></div>
+      </div>
+      <figure class="hero" aria-hidden="true"><img id="hero-img" src="img/ac/hg-b77w.webp" alt="" width="1200" height="360"></figure>
     </header>
 
+    <button id="badge-row" class="badge-row" type="button" aria-haspopup="dialog" aria-label="업적 배지" hidden></button>
+    <div class="tabs" role="tablist" aria-label="놀이 방식">
+      <button id="tab-career" role="tab" aria-controls="career" aria-selected="true">커리어</button>
+      <button id="tab-free" role="tab" aria-controls="freeplay" aria-selected="false" tabindex="-1">자유 비행</button>
+    </div>
+
+    <section id="career" role="tabpanel" aria-labelledby="tab-career"></section>
+
+    <section id="freeplay" role="tabpanel" aria-labelledby="tab-free" hidden>
     <h2 class="step"><b>1</b> 항공기</h2>
     <div id="ac-list" class="cards"></div>
 
@@ -65,15 +89,34 @@
     <div id="mode-opts" class="opts"></div>
 
     <div id="records" class="records" hidden></div>
+    </section>
 
-    <div class="row start-row">
-      <label class="opt-inline">시간대
+    <details class="settings">
+      <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 5.6a6.4 6.4 0 100 12.8 6.4 6.4 0 000-12.8zm0 3.6a2.8 2.8 0 110 5.6 2.8 2.8 0 010-5.600z"/><rect x="10.5" y="1.8" width="3" height="4.4" rx=".9" transform="rotate(0 12 12)"/><rect x="10.5" y="1.8" width="3" height="4.4" rx=".9" transform="rotate(45 12 12)"/><rect x="10.5" y="1.8" width="3" height="4.4" rx=".9" transform="rotate(90 12 12)"/><rect x="10.5" y="1.8" width="3" height="4.4" rx=".9" transform="rotate(135 12 12)"/><rect x="10.5" y="1.8" width="3" height="4.4" rx=".9" transform="rotate(180 12 12)"/><rect x="10.5" y="1.8" width="3" height="4.4" rx=".9" transform="rotate(225 12 12)"/><rect x="10.5" y="1.8" width="3" height="4.4" rx=".9" transform="rotate(270 12 12)"/><rect x="10.5" y="1.8" width="3" height="4.4" rx=".9" transform="rotate(315 12 12)"/></svg><span class="free-only">시간대·하늘·화질·소리 설정</span><span class="career-only">화질·소리 설정</span></summary>
+      <div class="row settings-row">
+      <label class="opt-inline opt-env">시간대
         <select id="opt-time">
           <option value="now">현재 시각</option>
           <option value="8">아침 08:00</option>
           <option value="13" selected>한낮 13:00</option>
           <option value="18.2">노을 18:10</option>
           <option value="21">밤 21:00</option>
+        </select>
+      </label>
+      <label class="opt-inline opt-env">하늘
+        <select id="opt-sky">
+          <option value="clear">맑음</option>
+          <option value="few" selected>구름 조금</option>
+          <option value="many">구름 많음</option>
+          <option value="rain">비 (흐림·시정 낮음)</option>
+        </select>
+      </label>
+      <label class="opt-inline opt-env">바람
+        <select id="opt-wind">
+          <option value="calm" selected>없음</option>
+          <option value="light">약한 맞바람</option>
+          <option value="cross">옆바람 (돌풍)</option>
+          <option value="strong">강한 옆바람 (어려움)</option>
         </select>
       </label>
       <label class="opt-inline">건물
@@ -95,13 +138,23 @@
           <option value="off">끄기</option>
         </select>
       </label>
+      <label class="opt-inline">음악
+        <select id="opt-music">
+          <option value="on" selected>켜기</option>
+          <option value="off">끄기</option>
+        </select>
+      </label>
       <label class="opt-inline">글자 크기
         <select id="opt-text">
           <option value="normal" selected>보통</option>
           <option value="large">크게</option>
         </select>
       </label>
-      <button id="btn-start" class="primary">비행 시작 ✈</button>
+      </div>
+    </details>
+    <div class="start-bar">
+      <div id="start-sum" class="start-sum"></div>
+      <button id="btn-start" class="primary"><span id="btn-start-label">비행 시작</span> <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 19h19v2h-19zM22 9.5c-.3-1-1.4-1.6-2.4-1.3L14.3 9.6 7.4 3.2l-1.9.5 4.2 7.2-5 1.3-2-1.5-1.5.4 1.8 3.2.8 1.3 1.6-.4 5.3-1.4 4.4-1.2 5.3-1.4c1-.3 1.6-1.3 1.3-2.4z"/></svg></button>
     </div>
     <p class="foot">키보드·게임패드·터치 지원 · <a href="#" id="link-help">조작법</a> · <a href="#" id="link-tutorial">처음 하는 분 안내</a> · <a href="#" id="link-credits">자료 출처·라이선스</a><br>
     등장 항공사(하늘길항공·노을에어)는 이 게임을 위해 만든 가상 항공사입니다. 실제 항공사와 관련이 없습니다.</p>
@@ -111,9 +164,12 @@
 <!-- ===== 불러오는 중 ===== -->
 <section id="loading" class="screen" hidden>
   <div class="load-card">
-    <div class="spinner" aria-hidden="true"></div>
+    <img id="load-ac" class="load-ac" src="img/ac/hg-b77w.webp" alt="" width="1200" height="360">
+    <div id="load-title" class="load-title"></div>
+    <div id="load-pass" class="load-pass" hidden></div>
+    <div class="load-bar" aria-hidden="true"><i id="load-fill"></i></div>
     <p id="load-msg" role="status">지형을 불러오는 중…</p>
-    <p id="load-tip" class="load-tip"></p>
+    <div class="load-tip-row"><span class="crew-pt" id="load-tip-pt"></span><p id="load-tip" class="load-tip"></p></div>
   </div>
 </section>
 
@@ -126,9 +182,9 @@
       <button id="btn-mcp" title="자동조종 패널">AP 패널</button>
       <button id="btn-view" title="시점 바꾸기 (C)">시점</button>
       <button id="btn-time" title="시간 배속 (T)" aria-label="시간 배속">×1</button>
-      <button id="btn-sound" title="소리 켜기/끄기 (M)" aria-label="소리 끄기">🔊</button>
-      <button id="btn-help" title="조작법 (F1)" aria-label="조작법">?</button>
-      <button id="btn-pause" title="일시정지 (Esc)" aria-label="일시정지">❚❚</button>
+      <button id="btn-sound" class="ico-btn" title="소리 켜기/끄기 (M)" aria-label="소리 끄기"></button>
+      <button id="btn-help" class="ico-btn" title="조작법 (F1)" aria-label="조작법"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 16.2a1.3 1.3 0 110-2.6 1.3 1.3 0 010 2.6zm1.4-5.1c-.6.4-.8.7-.8 1.4v.3h-2v-.4c0-1.3.5-2 1.5-2.7.8-.5 1.2-.9 1.2-1.6 0-.8-.6-1.3-1.5-1.3s-1.6.6-1.6 1.5h-2c0-2 1.5-3.4 3.7-3.4 2.1 0 3.5 1.2 3.5 3 0 1.4-.8 2.3-2 3.2z"/></svg></button>
+      <button id="btn-pause" class="ico-btn" title="일시정지 (Esc)" aria-label="일시정지"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
     </div>
   </div>
 
@@ -147,6 +203,13 @@
     <span id="lamp-rev" class="lamp">역추력</span>
     <span id="lamp-sb" class="lamp">스피드브레이크</span>
   </div>
+  <aside id="goals" hidden aria-label="비행 목표">
+    <div class="g-head"><b id="goals-title">비행 목표</b><span id="goals-count"></span><button id="goals-toggle" aria-expanded="true" title="목표 접기/펴기">접기</button></div>
+    <ol id="goals-list"></ol>
+  </aside>
+  <div id="radio" hidden><span class="crew-pt" id="radio-pt"></span><div class="radio-body"><b id="radio-name"></b><small id="radio-role"></small><p id="radio-text"></p></div></div>
+  <div id="radio-live" class="sr-only" role="log" aria-live="polite"></div>
+  <div id="phase-banner" aria-hidden="true"></div>
   <div id="msg" role="status" aria-live="polite"></div>
   <div id="callout" aria-hidden="true"></div>
 
@@ -156,7 +219,7 @@
     <canvas id="eicas" width="250" height="360"></canvas>
   </div>
 
-  <div id="rotate-hint">📱↻<br>휴대폰을 가로로 돌려 주세요<br><small style="color:#8aa2b8">비행 화면은 가로 방향 전용입니다</small></div>
+  <div id="rotate-hint"><div><svg class="rot-ico" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><rect x="22" y="8" width="20" height="36" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><rect x="14" y="34" width="36" height="20" rx="4" fill="currentColor" opacity=".35"/><path d="M50 14a16 16 0 0 1 4 14" fill="none" stroke="#4fc3ff" stroke-width="3" stroke-linecap="round"/><path d="M57 25l-3 5-4-4" fill="none" stroke="#4fc3ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><br>휴대폰을 가로로 돌려 주세요<br><small style="color:#8aa2b8">비행 화면은 가로 방향 전용입니다</small></div></div>
   <!-- 터치 조종 -->
   <div id="touch" hidden>
     <div id="stick"><div id="stick-knob"></div></div>
@@ -186,14 +249,25 @@
 <!-- ===== 결과 ===== -->
 <section id="result" class="screen dim" hidden role="dialog" aria-modal="true" aria-labelledby="res-title">
   <div class="card result-card">
-    <h2 id="res-title">착륙</h2>
-    <div id="res-score"></div>
-    <p id="res-best" class="note"></p>
-    <table id="res-table"></table>
-    <div class="row">
-      <button id="res-continue" class="primary">계속 비행</button>
-      <button id="res-restart">다시 하기</button>
-      <button id="res-menu">메뉴로</button>
+    <div id="res-stamp" class="res-stamp" aria-hidden="true" hidden>도착</div>
+    <div class="res-left">
+      <h2 id="res-title">착륙</h2>
+      <div id="res-stars" class="stars" aria-hidden="true"><span><svg class="star" viewBox="0 0 24 24"><path d="M12 1.8l3.1 6.5 7.1 1-5.2 5 1.3 7.1L12 18l-6.3 3.4L7 14.3l-5.2-5 7.1-1z"/></svg></span><span><svg class="star" viewBox="0 0 24 24"><path d="M12 1.8l3.1 6.5 7.1 1-5.2 5 1.3 7.1L12 18l-6.3 3.4L7 14.3l-5.2-5 7.1-1z"/></svg></span><span><svg class="star" viewBox="0 0 24 24"><path d="M12 1.8l3.1 6.5 7.1 1-5.2 5 1.3 7.1L12 18l-6.3 3.4L7 14.3l-5.2-5 7.1-1z"/></svg></span></div>
+      <div id="res-score"></div>
+      <p id="res-best" class="note"></p>
+      <div id="res-crew" class="res-crew" hidden><span class="crew-pt" id="res-crew-pt"></span><div class="res-crew-body"><b id="res-crew-name"></b><p id="res-crew-line"></p></div></div>
+      <div id="res-pax" class="res-meter" hidden><span class="rm-label">승객 만족도</span><span class="rm-bar"><i id="res-pax-fill"></i></span><b id="res-pax-val"></b></div>
+      <div id="res-rank" class="res-meter" hidden><span class="rm-label" id="res-rank-name"></span><span class="rm-bar gold"><i id="res-rank-fill"></i></span><b id="res-rank-val"></b></div>
+      <div id="res-badges" class="res-badges" hidden></div>
+    </div>
+    <div class="res-right">
+      <table id="res-table"></table>
+      <div class="row">
+        <button id="res-next" class="primary" hidden>다음 임무</button>
+        <button id="res-continue" class="primary">계속 비행</button>
+        <button id="res-restart">다시 하기</button>
+        <button id="res-menu">메뉴로</button>
+      </div>
     </div>
   </div>
 </section>
@@ -202,7 +276,19 @@
 <section id="help" class="screen dim" hidden role="dialog" aria-modal="true" aria-label="조작법">
   <div class="card help-card">
     <h2>조작법</h2>
-    <div class="help-grid">
+    <div class="help-grid touch-only">
+      <div><h3>조종</h3>
+        <p>오른쪽 아래 <b>동그라미</b>가 조종간입니다. 아래로 끌면 기수를 들고, 좌우로 끌면 기울입니다.</p>
+        <p class="note">손을 떼면 비행기가 지금 상승각·경사를 유지합니다</p></div>
+      <div><h3>추력</h3>
+        <p>맨 오른쪽 <b>추력</b> 막대를 위로 올리면 엔진 출력이 커집니다. 끝까지 올리면 이륙 출력입니다.</p></div>
+      <div><h3>장치</h3>
+        <p><b>[바퀴]</b> 올림/내림 · <b>[플랩↓↑]</b> · <b>[브레이크]</b>(누르는 동안) · <b>[역추력]</b>(착륙 후) · <b>[주차 브레이크]</b></p></div>
+      <div><h3>자동</h3>
+        <p><b>[자동비행]</b> 이륙부터 착륙까지 자동 · <b>AP 패널</b>에서 속도·방향·고도 목표</p>
+        <p>위쪽 <b>시점</b> 버튼으로 조종석·추적·자유·관제탑 시점</p></div>
+    </div>
+    <div class="help-grid kbd-only">
       <div><h3>조종</h3>
         <p><kbd>↓</kbd><kbd>S</kbd> 기수 들기 · <kbd>↑</kbd><kbd>W</kbd> 기수 내리기</p>
         <p><kbd>←</kbd><kbd>→</kbd> <kbd>A</kbd><kbd>D</kbd> 좌우 기울이기</p>
@@ -230,7 +316,7 @@
         <p><kbd>T</kbd> 시간 배속 · <kbd>H</kbd> 계기판 전체 켜기/끄기 · <kbd>M</kbd> 소리 · <kbd>Esc</kbd> 일시정지</p>
       </div>
     </div>
-    <p class="note">이륙 요령: 추력 최대(<kbd>Home</kbd> 또는 <kbd>+</kbd> 길게 — 주차 브레이크는 자동으로 풀림) → 속도계의 VR 표시에서 <kbd>↓</kbd> 로 천천히 들기 → 상승하면 <kbd>G</kbd> 바퀴 올림. 오른쪽 위 표시등에서 브레이크 상태를 볼 수 있습니다.</p>
+    <p class="note kbd-only">이륙 요령: 추력 최대(<kbd>Home</kbd> 또는 <kbd>+</kbd> 길게 — 주차 브레이크는 자동으로 풀림) → 속도계의 VR 표시에서 <kbd>↓</kbd> 로 천천히 들기 → 상승하면 <kbd>G</kbd> 바퀴 올림. 오른쪽 위 표시등에서 브레이크 상태를 볼 수 있습니다.</p>
     <div class="row"><button id="help-close" class="primary">닫기</button><button id="help-tutorial">처음 하는 분 안내 보기</button></div>
   </div>
 </section>
@@ -248,17 +334,40 @@
   </div>
 </section>
 
+<!-- ===== 첫 비행: 직접 조종 / 자동비행 구경 ===== -->
+<section id="welcome" class="screen dim" hidden role="dialog" aria-modal="true" aria-labelledby="wel-title">
+  <div class="card welcome-card">
+    <div class="wel-head"><span class="crew-pt" id="wel-pt"></span><div><small class="coach-step">첫 비행 · 윤새별 부기장</small>
+    <h2 id="wel-title">어떻게 날아 볼까요?</h2></div></div>
+    <div class="wel-choices">
+      <button id="wel-manual" class="wel-choice primary"><b>직접 조종하기</b><small>화면 왼쪽의 <i>비행 목표</i>가 할 일을 하나씩 알려 줍니다</small></button>
+      <button id="wel-auto" class="wel-choice"><b>자동비행으로 구경하기</b><small>이륙부터 착륙까지 비행기가 스스로 납니다. 언제든 직접 잡을 수 있습니다</small></button>
+    </div>
+    <p class="note"><a href="#" id="wel-guide">조작 안내 자세히 보기</a></p>
+  </div>
+</section>
+
 <!-- ===== 자료 출처·라이선스 ===== -->
+<!-- ===== 업적 배지 목록 (배지 줄을 누르면 — 터치·키보드에서도 조건을 볼 수 있게) ===== -->
+<section id="badges" class="screen dim" hidden role="dialog" aria-modal="true" aria-labelledby="badges-title">
+  <div class="card badges-card">
+    <h2 id="badges-title">업적 배지</h2>
+    <ul id="badges-list" class="badges-list"></ul>
+    <div class="row"><button id="badges-close" class="primary">닫기</button></div>
+  </div>
+</section>
+
 <section id="credits" class="screen dim" hidden role="dialog" aria-modal="true" aria-labelledby="credits-title">
   <div class="card help-card">
     <h2 id="credits-title">자료 출처·라이선스</h2>
     <ul class="credits">
-      <li><b>3D 지구 엔진</b> CesiumJS — Apache License 2.0 (© Cesium GS, Inc.)</li>
+      <li><b>3D 지구 엔진·구름</b> CesiumJS — Apache License 2.0 (© Cesium GS, Inc.) · 구름은 엔진이 실시간 생성(그림 파일 없음)</li>
       <li><b>지형·위성사진</b> Cesium ion (Cesium World Terrain, 위성사진 제공처 표기는 화면 왼쪽 아래 «Data attribution»)</li>
       <li><b>3D 건물·공항 경계</b> © OpenStreetMap 기여자 — ODbL 1.0</li>
       <li><b>활주로 좌표</b> OurAirports (퍼블릭 도메인), 각국 항공정보간행물(AIP) 공개값</li>
       <li><b>글꼴</b> Pretendard (© Kil Hyung-jin, SIL Open Font License 1.1) · B612 Mono (© Airbus, SIL Open Font License 1.1)</li>
       <li><b>항공기 3D 모델·도장·소리</b> 이 게임용으로 직접 만듦 (모델은 공개 치수로 자동 생성, 소리는 브라우저에서 실시간 합성, 음성 안내는 기기의 음성 합성 사용)</li>
+      <li><b>등장인물</b> 한바람·윤새별·서마루·강나루·표단단·까미는 이 게임을 위해 만든 가상 인물이며, 초상은 코드로 직접 그렸습니다 (그림 파일 없음). 무선 교신 대사도 직접 썼습니다.</li>
       <li><b>항공사</b> 하늘길항공·노을에어는 가상 항공사이며 실제 항공사와 관련이 없습니다. 기종 이름은 기종을 설명하기 위해서만 씁니다.</li>
     </ul>
     <p class="note">이 게임은 오락용입니다. 실제 비행 훈련이나 운항에 쓰지 마세요.</p>
@@ -266,6 +375,6 @@
   </div>
 </section>
 
-<script type="module" src="js/boot.js?v=202612091700"></script>
+<script type="module" src="js/boot.js?v=202612102045"></script>
 </body>
 </html>

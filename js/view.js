@@ -1,20 +1,24 @@
 /* global Cesium */
 // Cesium 화면: 지구·지형·건물, 항공기 모델, 조명, 카메라 시점, PAPI
-import { CESIUM_TOKEN } from './config.js?v=202612091700';
-import { v3, quat, enu, geodeticToEcef, ecefToGeodetic, DEG, clamp, angDiff, destPoint } from './geo.js?v=202612091700';
-import { rwyRel } from './nav.js?v=202612091700';
-import { FlatTerrainProvider, sampleRunway, buildAirportZone } from './flatten.js?v=202612091700';
-import { AIRPORT_AREAS } from '../data/airport-areas.js?v=202612091700';
+import { CESIUM_TOKEN } from './config.js?v=202612102045';
+import { v3, quat, enu, geodeticToEcef, ecefToGeodetic, DEG, clamp, angDiff, destPoint, distBrg } from './geo.js?v=202612102045';
+import { rwyRel } from './nav.js?v=202612102045';
+import { FlatTerrainProvider, sampleRunway, buildAirportZone } from './flatten.js?v=202612102045';
+import { AIRPORT_AREAS } from '../data/airport-areas.js?v=202612102045';
 
 const C3 = (a) => new Cesium.Cartesian3(a[0], a[1], a[2]);
 
 // 화질 단계: 해상도 배율(scale, 자동 조절 하한 minScale), MSAA, 지형 세밀도(sse), 그림자, 건물 세밀도, 안개
 const QUALITY = {
-  high: { retina: true, scale: 1, minScale: 0.6, msaa: 4, sse: 1.5, shadows: true, shadowSize: 2048, soft: true, bldSse: 8, fog: 1.6e-4, cache: 400 },
-  mid: { retina: false, scale: 1, minScale: 0.6, msaa: 1, sse: 2, shadows: true, shadowSize: 1024, soft: false, bldSse: 16, fog: 2.0e-4, cache: 300 },
-  low: { retina: false, scale: 0.8, minScale: 0.5, msaa: 1, sse: 3, shadows: false, bldSse: 32, fog: 2.6e-4, cache: 150 },
+  high: { retina: true, scale: 1, minScale: 0.6, msaa: 4, sse: 1.5, shadows: true, shadowSize: 2048, soft: true, bldSse: 8, fog: 1.6e-4, cache: 400, clouds: 80 },
+  mid: { retina: false, scale: 1, minScale: 0.6, msaa: 1, sse: 2, shadows: true, shadowSize: 2048, soft: true, bldSse: 16, fog: 2.0e-4, cache: 300, clouds: 60 },
+  low: { retina: false, scale: 1, minScale: 0.5, msaa: 1, sse: 3, shadows: false, bldSse: 32, fog: 2.6e-4, cache: 150, clouds: 16 },
 };
 const gltfToBody = (p) => [p[2], -p[0], -p[1]];
+const PAPI_RED = Cesium.Color.fromCssColorString('#ff2020');
+// 입자 색: 매 프레임 새 객체를 만들지 않도록 재사용 (ParticleSystem은 넣은 값을 복사해 씀)
+const FXC = [new Cesium.Color(), new Cesium.Color()];
+const fxCol = (i, r, g, b, a) => { const c = FXC[i]; c.red = r; c.green = g; c.blue = b; c.alpha = a; return c; };
 const SQ = new Cesium.Quaternion(), SM3 = new Cesium.Matrix3(), SM4 = new Cesium.Matrix4();
 
 // 부드러운 원형 입자 이미지
@@ -43,23 +47,49 @@ function emitterMatrix(pos, dir) {
 
 export class View {
   // runways: 모든 활주로 끝 기하 (양방향). 지형 측정 → 평탄화 지형 제공자 생성 후 화면 생성
+  // 지형 서비스 연결 + 활주로 높이 측정 (네트워크만, 화면 없음) — 메뉴를 보는 동안 미리 시작해 비행 시작을 빠르게 함.
+  // 활주로 높이는 바뀌지 않는 지형 자료라 브라우저에 저장해 두고 다음부터는 다시 재지 않음
+  prepare(runways, onMsg = () => {}) {
+    if (this._prep) return this._prep;
+    this._prep = (async () => {
+      Cesium.Ion.defaultAccessToken = CESIUM_TOKEN;
+      const inner = await Cesium.createWorldTerrainAsync({ requestWaterMask: true, requestVertexNormals: true });
+      onMsg('활주로·공항 부지 높이 측정 중…');
+      // 물리적 활주로 1개당 한쪽 끝만 원본 높이 샘플링
+      const samples = new Map();
+      const seen = new Set();
+      const phys = runways.filter((g) => { const k = g.icao + g.rwyId; if (seen.has(k)) return false; seen.add(k); return true; });
+      const KEY = 'skysim.rwyH.v1';
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { saved = null; }
+      const keyOf = (g) => g.icao + g.rwyId + g.name;
+      const ok = saved && phys.every((g) => Array.isArray(saved[keyOf(g)]) && saved[keyOf(g)].every((p) => Number.isFinite(p.h)));
+      if (ok) for (const g of phys) samples.set(keyOf(g), saved[keyOf(g)]);
+      else {
+        await Promise.all(phys.map(async (g) => samples.set(keyOf(g), await sampleRunway(inner, g))));
+        try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(samples))); } catch { /* 저장 불가 */ }
+      }
+      return { inner, samples };
+    })();
+    this._prep.catch(() => { this._prep = null; });   // 실패하면 다음에 다시 시도
+    return this._prep;
+  }
+
   async init(container, opts, runways, onMsg = () => {}) {
-    Cesium.Ion.defaultAccessToken = CESIUM_TOKEN;
     this.opts = opts;
     const q = opts.quality;
-    const inner = await Cesium.createWorldTerrainAsync({ requestWaterMask: true, requestVertexNormals: true });
-    onMsg('활주로·공항 부지 높이 측정 중…');
-    // 물리적 활주로 1개당 한쪽 끝만 원본 높이 샘플링
-    const samples = new Map();
-    const seen = new Set();
-    const phys = runways.filter((g) => { const k = g.icao + g.rwyId; if (seen.has(k)) return false; seen.add(k); return true; });
-    await Promise.all(phys.map(async (g) => samples.set(g.icao + g.rwyId + g.name, await sampleRunway(inner, g))));
+    const { inner, samples } = await this.prepare(runways, onMsg);
+    // 메뉴 뒤에서 미리 만들 때는 일을 잘게 나눠 사이사이 화면을 그리게 함 (7회차: 공항 평탄화 4곳 + 3D 화면 생성을 한 번에 해서
+    //  휴대폰(4배 느림) 메뉴에서 90ms 넘게 멈칫 → 나눠서 한 덩어리를 짧게)
+    const pause = () => (this.idleBuild ? new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 250 }) : setTimeout(r, 16))) : null);
     const zones = [];
     for (const icao of new Set(runways.map((g) => g.icao))) {
       const list = runways.filter((g) => g.icao === icao);
       if (!AIRPORT_AREAS[icao]) continue;
+      await pause();
       zones.push(buildAirportZone(list[0].apt, list, samples, AIRPORT_AREAS[icao]));
     }
+    await pause();
     this.zones = zones;
     const terrainProvider = new FlatTerrainProvider(inner, zones);
     this.terrainProvider = terrainProvider;
@@ -76,6 +106,8 @@ export class View {
       terrainShadows: Q.shadows ? Cesium.ShadowMode.RECEIVE_ONLY : Cesium.ShadowMode.DISABLED,
     });
     this.viewer = viewer;
+    // 메뉴 뒤에서 미리 만드는 경우: 처음부터 그리지 않음 (비행 시작 때 setRenderMode('live'))
+    if (this.idleBuild) { this._rmode = 'off'; viewer.useDefaultRenderLoop = false; }
     const scene = viewer.scene;
     this.scene = scene;
     this.camera = scene.camera;
@@ -98,7 +130,8 @@ export class View {
     if (scene.atmosphere && Cesium.DynamicAtmosphereLightingType) scene.atmosphere.dynamicLighting = Cesium.DynamicAtmosphereLightingType.SUNLIGHT;
     scene.postProcessStages.fxaa.enabled = Q.msaa <= 1;
     if (viewer.shadowMap) {
-      viewer.shadowMap.maximumDistance = 400;
+      // 그림자: 가까운 범위만 촘촘하게 (400m → 250m, 보통 화질도 2048·부드러운 그림자 — 계단처럼 깨지던 그림자 정리)
+      viewer.shadowMap.maximumDistance = 250;
       viewer.shadowMap.size = Q.shadowSize || 1024;
       viewer.shadowMap.softShadows = !!Q.soft;
       viewer.shadowMap.darkness = 0.35;
@@ -132,6 +165,13 @@ export class View {
     return this;
   }
 
+  // 화면 없애기 — 메뉴에서 미리 만들어 둔 뒤 첫 비행 전에 화질·건물 설정이 바뀐 경우에만 씀 (새로고침 대신)
+  destroy() {
+    this.sleeves = []; this.socks = null;
+    if (this.viewer && !this.viewer.isDestroyed()) this.viewer.destroy();
+    for (const k of ['viewer', 'scene', 'camera', 'tiles', 'points', 'clouds', '_cl', 'rwyLights', 'papi', 'model', 'fx', '_rmode', '_adapt', 'opts']) this[k] = null;
+  }
+
   setTime(opt) {
     const clock = this.viewer.clock;
     let date = new Date();
@@ -162,7 +202,7 @@ export class View {
     const a = this._adapt || (this._adapt = { ema: 16, t: 0 });
     a.ema += (Math.min(frameMs, 200) - a.ema) * 0.05;
     const now = performance.now();
-    if (now - a.t < 2500 || document.hidden) return;
+    if (now - a.t < 2500 || document.hidden || this.loading) return;
     const v = this.viewer, g = this.scene.globe;
     const lo = this.Q.minScale * this.baseScale;
     let s = v.resolutionScale;
@@ -184,6 +224,92 @@ export class View {
   setShadows(on) {
     const want = !!(on && this.Q.shadows);
     if (this.viewer.shadows !== want) this.viewer.shadows = want;
+  }
+
+  // 구름: Cesium 적운(절차 생성 — 그림 파일 없음). 항공기 둘레 반경 R 안에 n개를 흩어 두고,
+  //  R 밖으로 멀어진 구름은 항공기 반대쪽(=가는 쪽) 가장자리로 옮겨 다시 씀 → 개수 고정, 새로 만들지 않음
+  makeClouds(lat, lon, amount = 1) {
+    const n = Math.round((this.Q.clouds || 0) * amount);
+    if (this.clouds && this._cl.length !== n) { this.scene.primitives.remove(this.clouds); this.clouds = null; this._cl = null; }
+    if (!n || typeof Cesium.CloudCollection !== 'function') return;
+    if (!this.clouds) {
+      this.clouds = this.scene.primitives.add(new Cesium.CloudCollection({ noiseDetail: 16 }));
+      this._cl = [];
+      for (let i = 0; i < n; i++) this._cl.push({ c: this.clouds.add({ position: Cesium.Cartesian3.ZERO, scale: new Cesium.Cartesian2(1, 1), maximumSize: new Cesium.Cartesian3(1, 1, 1) }) });
+    }
+    let seed = 20261209;   // 같은 출발지면 같은 구름 (전후 비교·재현용)
+    this._rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    this._clR = 18000;
+    for (const k of this._cl) {
+      const r = this._clR * Math.sqrt(this._rnd()), b = this._rnd() * 2 * Math.PI;
+      const q = destPoint(lat, lon, b, Math.max(2500, r)); this._placeCloud(k, q.lat, q.lon);
+    }
+    this._clT = 0;
+  }
+
+  // 비: 안개(시정) 짙게 · 하늘 어둡게 · 구름 회색 (화면을 다시 쓰므로 맑음으로 돌아올 때 원래대로)
+  setWeather(rain) {
+    const s = this.scene; if (!s) return;
+    this.rain = !!rain;
+    s.fog.density = this.Q.fog * (rain ? 3.2 : 1);
+    if (s.skyAtmosphere) { s.skyAtmosphere.brightnessShift = rain ? -0.35 : 0; s.skyAtmosphere.saturationShift = rain ? -0.6 : 0; }
+    if (s.atmosphere) { s.atmosphere.brightnessShift = rain ? -0.25 : 0; s.atmosphere.saturationShift = rain ? -0.5 : 0; }
+    // 9회차: 비 오면 땅·바다 위성사진도 젖은 색으로 (어둡고 채도 낮게, 대비 조금↑) — 위성사진 층 값 3개만 바꿈, 그리기 비용 없음
+    const L = this.viewer && this.viewer.imageryLayers.get(0);
+    if (L) { L.brightness = rain ? 0.78 : 1; L.saturation = rain ? 0.7 : 1; L.contrast = rain ? 1.12 : 1; }
+    this._clB = -1;   // 구름 밝기 다시 계산
+  }
+
+  _placeCloud(k, lat, lon) {
+    const rnd = this._rnd;
+    const w = 1800 + 2600 * rnd(), h = w * (0.3 + 0.15 * rnd());
+    k.lat = lat; k.lon = lon;
+    const c = k.c;
+    k.h = 1100 + 900 * rnd() + h * 0.4; k.rx = w * 0.36; k.rz = h * 0.42;   // 구름 속 판정용 (가운데 높이·가로/세로 반지름, 보이는 덩어리보다 조금 작게)
+    c.position = Cesium.Cartesian3.fromRadians(lon, lat, k.h);   // 밑면 약 3,500~6,500 ft
+    c.scale = new Cesium.Cartesian2(w, h);
+    c.maximumSize = new Cesium.Cartesian3(w * (0.42 + 0.08 * rnd()), h * 0.5, h * (0.45 + 0.2 * rnd()));
+    c.slice = 0.3 + 0.25 * rnd();
+  }
+
+  // 0.5초마다: 멀어진 구름 옮기기 · 해 높이에 맞춰 밝기
+  updateClouds(fm, day, dt) {
+    if (!this._cl) return 0;
+    // 구름 속 정도(0~1): 가까운 구름 타원체 안쪽 깊이 — 매 프레임 (평면 근사, 구름 수십 개라 가벼움)
+    const d = fm.d, cosL = Math.cos(d.lat), hEll = d.h;
+    let fog = 0;
+    for (const k of this._cl) {
+      const dn = (k.lat - d.lat) * 6371000, de = (k.lon - d.lon) * 6371000 * cosL;
+      if (Math.abs(dn) > k.rx || Math.abs(de) > k.rx) continue;
+      const q = (dn * dn + de * de) / (k.rx * k.rx) + ((hEll - k.h) / k.rz) ** 2;
+      if (q < 1) fog = Math.max(fog, Math.min(1, (1 - q) * 2.5));
+    }
+    this.cloudFog = fog;
+    this._clT += dt;
+    if (this._clT < 0.5) return fog;
+    this._clT = 0;
+    const lat = fm.d.lat, lon = fm.d.lon;
+    for (const k of this._cl) {
+      const { dist, brg } = distBrg(lat, lon, k.lat, k.lon);
+      if (dist > this._clR * 1.05) { const q = destPoint(lat, lon, brg + Math.PI + (this._rnd() - 0.5) * 1.6, this._clR * (0.8 + 0.2 * this._rnd())); this._placeCloud(k, q.lat, q.lon); }
+    }
+    const br = Math.max(0.15, day) * (this.rain ? 0.55 : 1);
+    if (Math.abs((this._clB ?? -1) - br) > 0.03) { this._clB = br; for (const k of this._cl) k.c.brightness = br; }
+    return fog;
+  }
+
+  // 그리기 방식: 'live' 비행 중 매 프레임 · 'still' 일시정지 — 화면이 바뀔 때만(카메라·타일) · 'off' 메뉴 — 3D가 메뉴에 가려 안 보이므로 아예 안 그림
+  //  (전: 메뉴로 돌아가도·일시정지해도 뒤에서 지구·건물·기체를 초당 60번 계속 그림 → 휴대폰 배터리·발열)
+  setRenderMode(mode) {
+    const v = this.viewer;
+    if (!v || this._rmode === mode) return;
+    this._rmode = mode;
+    const s = v.scene;
+    v.useDefaultRenderLoop = mode !== 'off';
+    s.requestRenderMode = mode === 'still';
+    s.maximumRenderTimeChange = Infinity;
+    if (mode !== 'off') s.requestRender();
+    if (this._adapt) this._adapt.t = performance.now();   // 다시 그리기 시작 직후의 긴 프레임으로 해상도를 낮추지 않게
   }
 
   sunElevation(lat, lon) {
@@ -275,8 +401,8 @@ export class View {
       ps.modelMatrix = m;
       if (con > 0.05) {
         ps.emissionRate = 80 * con;
-        ps.startColor = new Cesium.Color(1, 1, 1, 0.5 * con);
-        ps.endColor = new Cesium.Color(1, 1, 1, 0);
+        ps.startColor = fxCol(0, 1, 1, 1, 0.5 * con);
+        ps.endColor = fxCol(1, 1, 1, 1, 0);
         ps.minimumParticleLife = 6; ps.maximumParticleLife = 10;
         ps.minimumSpeed = 1; ps.maximumSpeed = 4;
         ps.startScale = 4; ps.endScale = 22;
@@ -284,8 +410,8 @@ export class View {
         // 배기 바람: 추력이 클수록 진하고 멀리, 속도가 빠를수록 짧게 흩어짐
         const k = Math.max(0, (n1 - 0.45) / 0.55) * (alt < 4000 ? 1 : 0.4);
         ps.emissionRate = 70 * k;
-        ps.startColor = new Cesium.Color(0.92, 0.93, 0.95, (onGnd ? 0.22 : 0.12) * k);
-        ps.endColor = new Cesium.Color(0.85, 0.86, 0.88, 0);
+        ps.startColor = fxCol(0, 0.92, 0.93, 0.95, (onGnd ? 0.22 : 0.12) * k);
+        ps.endColor = fxCol(1, 0.85, 0.86, 0.88, 0);
         const life = Math.max(0.35, 1.3 - V / 120);
         ps.minimumParticleLife = life * 0.6; ps.maximumParticleLife = life;
         ps.minimumSpeed = 20 + 60 * k; ps.maximumSpeed = 40 + 120 * k;
@@ -297,8 +423,8 @@ export class View {
     for (const ps of this.fx.rev) {
       ps.modelMatrix = m;
       ps.emissionRate = 90 * rk;
-      ps.startColor = new Cesium.Color(0.9, 0.9, 0.9, 0.3 * rk);
-      ps.endColor = new Cesium.Color(0.8, 0.8, 0.8, 0);
+      ps.startColor = fxCol(0, 0.9, 0.9, 0.9, 0.3 * rk);
+      ps.endColor = fxCol(1, 0.8, 0.8, 0.8, 0);
       ps.minimumParticleLife = 0.5; ps.maximumParticleLife = 1.1;
       ps.minimumSpeed = 25; ps.maximumSpeed = 55;
       ps.startScale = 1.5; ps.endScale = 7;
@@ -311,7 +437,7 @@ export class View {
       ps.modelMatrix = m;
       ps.emissionRate = 160 * tk;
       ps.startColor = new Cesium.Color(0.85, 0.85, 0.85, 0.5);
-      ps.endColor = new Cesium.Color(0.8, 0.8, 0.8, 0);
+      ps.endColor = fxCol(1, 0.8, 0.8, 0.8, 0);
       ps.minimumParticleLife = 1.2; ps.maximumParticleLife = 2.2;
       ps.minimumSpeed = 2; ps.maximumSpeed = 6;
       ps.startScale = 1; ps.endScale = 5;
@@ -454,6 +580,9 @@ export class View {
     document.getElementById('cockpit-frame').hidden = mode !== 'cockpit';
   }
 
+  // 화면 흔들림 (접지·충돌): amt 0~1, 시간이 지나면 줄어듦
+  shake(amt) { this.shakeAmt = Math.max(this.shakeAmt || 0, amt); }
+
   updateCamera(dt, fm, tower) {
     const d = fm.d;
     const L = fm.ac.dims.length;
@@ -501,6 +630,13 @@ export class View {
       dir = v3.norm(v3.sub(tgt, pos));
       up = v3.norm(v3.sub(u, v3.scale(dir, v3.dot(u, dir))));
     }
+    if (this.shakeAmt > 0.002) {
+      const a = this.shakeAmt * (this.mode === 'cockpit' ? 0.12 : this.mode === 'tower' ? 0 : L * 0.012);
+      const r = () => (Math.random() * 2 - 1) * a;
+      pos = v3.add(pos, [r(), r(), r()]);
+      if (this.mode === 'cockpit') dir = v3.norm(v3.add(dir, [r() * 0.15, r() * 0.15, r() * 0.15]));
+      this.shakeAmt *= Math.exp(-dt * 5);
+    } else this.shakeAmt = 0;
     cam.setView({ destination: C3(pos), orientation: { direction: C3(dir), up: C3(up) } });
   }
 
@@ -556,6 +692,71 @@ export class View {
     }
   }
 
+  // ---------- 바람자루 (7회차) ----------
+  //  활주로 옆에 기둥 + 주황·흰 줄무늬 자루(직접 만든 원기둥 도형, 그림 파일 없음). 바람이 불어 가는 쪽을 가리키고,
+  //  약하면 처지고 15kt 넘으면 거의 수평 (실제 바람자루 기준). 비행마다 한 번 만들고 매 프레임 바꾸지 않음
+  makeWindsocks(list, wind) {
+    if (this.socks) { this.scene.primitives.remove(this.socks); this.socks = null; }
+    for (const k of this.sleeves || []) this.scene.primitives.remove(k.prim);
+    this.sleeves = [];
+    if (!list.length || typeof Cesium.CylinderGeometry !== 'function') return;
+    const vf = Cesium.PerInstanceColorAppearance.VERTEX_FORMAT;
+    const ORANGE = Cesium.Color.fromCssColorString('#ff6a1a'), WHITE = Cesium.Color.fromCssColorString('#f4f4f0'), GREY = Cesium.Color.fromCssColorString('#8c949c');
+    const POLE = 9, SEG = 1.3, R0 = 0.72, R1 = 0.36;   // 실제(기둥 6m·자루 4.5m)보다 약 1.5배 — 추적 시점에서 알아보게
+    const shadows = this.opts.quality !== 'low' ? Cesium.ShadowMode.CAST_ONLY : Cesium.ShadowMode.DISABLED;
+    const inst = (geom, m, color) => new Cesium.GeometryInstance({ geometry: geom, modelMatrix: m, attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) } });
+    const poles = [];
+    // 자루 도형은 기둥 꼭대기 기준(+Z 방향)으로 한 번 만들고, 바람에 따라 기울기는 묶음 전체의 modelMatrix 하나만 바꿈 (8회차: 돌풍에 흔들림)
+    const seg = [];
+    for (let i = 0; i < 5; i++) {
+      const ra = R0 + (R1 - R0) * (i / 5), rb = R0 + (R1 - R0) * ((i + 1) / 5), c = (i + 0.5) * SEG;
+      // CylinderGeometry: 길이 방향 = 자기 Z, topRadius 가 +Z 쪽 → 자루 끝(+축)이 가늘게
+      seg.push([new Cesium.CylinderGeometry({ length: SEG * 1.02, topRadius: rb, bottomRadius: ra, slices: 14, vertexFormat: vf }), Cesium.Matrix4.fromTranslation(new Cesium.Cartesian3(0, 0, c)), i % 2 ? WHITE : ORANGE]);
+    }
+    for (const s of list) {
+      const p = geodeticToEcef(s.lat, s.lon, s.h);
+      const enuM = Cesium.Transforms.eastNorthUpToFixedFrame(C3(p));
+      poles.push(inst(new Cesium.CylinderGeometry({ length: POLE, topRadius: 0.07, bottomRadius: 0.11, slices: 10, vertexFormat: vf }),
+        Cesium.Matrix4.multiply(enuM, Cesium.Matrix4.fromTranslation(new Cesium.Cartesian3(0, 0, POLE / 2)), new Cesium.Matrix4()), GREY));
+      const top = Cesium.Matrix4.multiply(enuM, Cesium.Matrix4.fromTranslation(new Cesium.Cartesian3(0, 0, POLE)), new Cesium.Matrix4());
+      const prim = this.scene.primitives.add(new Cesium.Primitive({
+        geometryInstances: seg.map(([g, m, c]) => inst(g, m, c)), asynchronous: false,
+        appearance: new Cesium.PerInstanceColorAppearance({ closed: false, translucent: false }), shadows,
+      }));
+      this.sleeves.push({ prim, top, pos: p });
+    }
+    this.socks = this.scene.primitives.add(new Cesium.Primitive({
+      geometryInstances: poles, asynchronous: false,
+      appearance: new Cesium.PerInstanceColorAppearance({ closed: false, translucent: false }), shadows,
+    }));
+    this._sockKey = '';
+    this.updateWindsocks(wind, 0, true);
+  }
+
+  // 바람자루 기울기: 지금 바람(돌풍 포함)으로 처짐·방향을 정함. 카메라 4 km 안일 때만, 0.5° 넘게 바뀔 때만 행렬을 씀
+  updateWindsocks(w, t, force = false) {
+    if (!this.sleeves || !this.sleeves.length) return;
+    if (!force) {
+      const c = this.camera.positionWC; let near = false;
+      for (const k of this.sleeves) { const dx = c.x - k.pos[0], dy = c.y - k.pos[1], dz = c.z - k.pos[2]; if (dx * dx + dy * dy + dz * dz < 1.6e7) { near = true; break; } }
+      if (!near) return;
+    }
+    // 돌풍: sim._updWind 와 같은 식 (0 ~ gust), 지면 가까이는 약 70% (sim 과 같은 가정)
+    const g = w && w.gust ? w.gust * Math.max(0, 0.5 + 0.3 * Math.sin(t * 0.83) + 0.25 * Math.sin(t * 2.1 + 1.3) + 0.2 * Math.sin(t * 0.31 + 4)) : 0;
+    const kt = w ? (w.kt + g) * 0.7 : 0;
+    const flut = kt > 4 ? Math.sin(t * 6.3) * 0.035 + Math.sin(t * 9.7) * 0.02 : 0;   // 펄럭임 (작게)
+    const droop = (85 - 80 * clamp(kt / 15, 0, 1)) * DEG + flut;          // 무풍 85° 처짐 → 15kt 5°
+    const to = (w ? w.dir + 0.08 * Math.sin(t * 0.47) * (w.gust > 0 ? 1 : 0) + Math.PI : 0) + flut * 1.5;                    // 불어 가는 쪽 (방위)
+    const key = Math.round(droop / (0.5 * DEG)) + ',' + Math.round(to / (0.5 * DEG));
+    if (!force && key === this._sockKey) return;
+    this._sockKey = key;
+    const ax = [Math.sin(to) * Math.cos(droop), Math.cos(to) * Math.cos(droop), -Math.sin(droop)];
+    const xr = v3.norm(Math.abs(ax[2]) > 0.999 ? [1, 0, 0] : v3.cross([0, 0, 1], ax)), yr = v3.cross(ax, xr);
+    const R = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.fromColumnMajorArray([...xr, ...yr, ...ax]), Cesium.Cartesian3.ZERO, new Cesium.Matrix4());
+    for (const k of this.sleeves) k.prim.modelMatrix = Cesium.Matrix4.multiply(k.top, R, new Cesium.Matrix4());
+    if (this._rmode === 'still') this.scene.requestRender();
+  }
+
   updatePapi() {
     if (!this.papi) return;
     const c = this.camera.positionWC;
@@ -564,7 +765,9 @@ export class View {
       const { u } = enu(p.lat, p.lon);
       const dv = v3.sub(cp, p.pos);
       const el = Math.asin(clamp(v3.dot(dv, u) / (v3.len(dv) || 1), -1, 1));
-      p.pt.color = el > p.ang ? Cesium.Color.WHITE : Cesium.Color.fromCssColorString('#ff2020');
+      // 색이 바뀔 때만 넣음 (매 프레임 색 문자열 해석·점 버퍼 다시 올리기 방지)
+      const white = el > p.ang;
+      if (p.white !== white) { p.white = white; p.pt.color = white ? Cesium.Color.WHITE : PAPI_RED; }
     }
   }
 }

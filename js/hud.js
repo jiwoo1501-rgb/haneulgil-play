@@ -1,8 +1,8 @@
 // 계기판 (캔버스): PFD(주비행표시) · ND(항법표시) · EICAS(엔진·장치)
-import { DEG, KT, FT, FPM, NM, clamp, angDiff, distBrg } from './geo.js?v=202612091700';
-import { toMag, rwyRel } from './nav.js?v=202612091700';
-import { AIRPORTS } from '../data/airports.js?v=202612091700';
-import { machToCas } from './atmosphere.js?v=202612091700';
+import { DEG, KT, FT, FPM, NM, clamp, angDiff, distBrg } from './geo.js?v=202612102045';
+import { toMag, rwyRel } from './nav.js?v=202612102045';
+import { AIRPORTS } from '../data/airports.js?v=202612102045';
+import { machToCas } from './atmosphere.js?v=202612102045';
 
 const FONT = "'B612 Mono', Menlo, monospace";
 const MAG = '#ff5cf0', CYAN = '#3ad7ff', GREEN = '#3dff8f', AMBER = '#ffb020', RED = '#ff3b3b', WHITE = '#f4f7fb';
@@ -393,6 +393,15 @@ export class Hud {
     c.fillStyle = '#000'; c.fillRect(0, 0, 360, 36);
     c.font = `12px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle';
     c.fillStyle = WHITE; c.fillText(`GS ${Math.round(d.gs / KT)}  TAS ${Math.round(d.V / KT)}`, 8, 12);
+    // 바람: 방향(자북)/세기 + 화살표 (바람이 불어 가는 쪽, 항공기 기수 기준)
+    const wn = sim.windNow;
+    if (wn && wn.kt >= 1) {
+      const wd = (Math.round(toMag(wn.dir) / DEG) + 360) % 360 || 360;
+      c.fillText(`${String(wd).padStart(3, '0')}°/${Math.round(wn.kt)}`, 8, 28);
+      c.save(); c.translate(84, 28); c.rotate(angDiff(wn.dir, hdgT) + Math.PI);
+      c.strokeStyle = WHITE; c.lineWidth = 1.5; line(c, 0, -7, 0, 7); line(c, 0, 7, -3.5, 2.5); line(c, 0, 7, 3.5, 2.5);
+      c.restore();
+    }
     c.fillStyle = GREEN; c.textAlign = 'center';
     c.fillText(`TRK ${String(Math.round(toMag(d.track) / DEG) % 360).padStart(3, '0')}`, 180, 12);
     if (dest) {

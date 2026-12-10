@@ -5,7 +5,7 @@
 //   공항 표면 = 활주로 끝 공식 표고(AIP) + 지오이드 높이(원본 지형 중앙값으로 추정)로 만든 평면,
 //   활주로 주변은 그 활주로의 표고 직선(양 끝 AIP 표고)을 그대로 사용
 
-import { destPoint } from './geo.js?v=202612091700';
+import { destPoint } from './geo.js?v=202612102045';
 
 const R = 6371008.8;
 const BAND = 300;       // 경계 밖 연결 폭 (m)
@@ -88,12 +88,7 @@ export function buildAirportZone(apt, runways, samplesByRwy, area) {
   // 경계까지의 부호 거리(안쪽 음수)를 25m 격자로 미리 계산 → 타일마다 다각형 계산을 반복하지 않음
   const cell = 25;
   const nx = Math.ceil((bx.x1 - bx.x0) / cell) + 1, ny = Math.ceil((bx.y1 - bx.y0) / cell) + 1;
-  const sd = new Float32Array(nx * ny);
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const x = bx.x0 + i * cell, y = bx.y0 + j * cell;
-    const dd = distPoly(poly, x, y);
-    sd[j * nx + i] = inPoly(poly, x, y) ? -dd : dd;
-  }
+  const sd = rasterSignedDist(poly, bx.x0, bx.y0, cell, nx, ny);
   const raster = { cell, nx, ny, sd };
   return { icao: apt.icao, lat0, lon0, kx, ky, N, plane, rwys, poly, bx, bbox, raster };
 }
@@ -120,7 +115,50 @@ function solve3(A, b) {
   return [m[0][3] / m[0][0], m[1][3] / m[1][1], m[2][3] / m[2][2]];
 }
 
-function inPoly(poly, x, y) {
+// 격자 부호 거리. 정확한 거리는 경계에서 DMAX 안쪽 칸만 계산하고(변마다 주변 칸만 훑음), 그 밖은 ±DMAX.
+// 쓰는 곳(signedDist)은 «안쪽(≤0)인가»와 경계 밖 BAND(300m) 안의 값만 보므로 결과는 전수 계산과 같음.
+// (예전: 모든 칸 × 모든 변 = 인천 약 수천만 번 → 휴대폰에서 비행 시작이 1초 이상 늦어짐)
+const DMAX = BAND + 100;
+function rasterSignedDist(poly, x0, y0, cell, nx, ny) {
+  const dist = new Float32Array(nx * ny).fill(DMAX);
+  for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) {
+    const [x1, y1] = poly[b], [x2, y2] = poly[a];
+    const dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy || 1;
+    const i0 = Math.max(0, Math.floor((Math.min(x1, x2) - DMAX - x0) / cell)), i1 = Math.min(nx - 1, Math.ceil((Math.max(x1, x2) + DMAX - x0) / cell));
+    const j0 = Math.max(0, Math.floor((Math.min(y1, y2) - DMAX - y0) / cell)), j1 = Math.min(ny - 1, Math.ceil((Math.max(y1, y2) + DMAX - y0) / cell));
+    for (let j = j0; j <= j1; j++) {
+      const y = y0 + j * cell;
+      for (let i = i0; i <= i1; i++) {
+        const x = x0 + i * cell;
+        const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / L));
+        const d = Math.hypot(x - x1 - t * dx, y - y1 - t * dy);
+        const k = j * nx + i;
+        if (d < dist[k]) dist[k] = d;
+      }
+    }
+  }
+  // 안/밖: 줄마다 경계와 만나는 점을 구해 채움 (inPoly와 같은 교차 규칙)
+  const xs = [];
+  for (let j = 0; j < ny; j++) {
+    const y = y0 + j * cell;
+    xs.length = 0;
+    for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) {
+      const [xi, yi] = poly[a], [xj, yj] = poly[b];
+      if ((yi > y) !== (yj > y)) xs.push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
+    }
+    xs.sort((p, q) => p - q);
+    // 칸 x가 교차점 x보다 작은 교차점 개수가 홀수면 안쪽 (inPoly: x < 교차점일 때마다 뒤집음)
+    let m = 0;
+    for (let i = 0; i < nx; i++) {
+      const x = x0 + i * cell;
+      while (m < xs.length && xs[m] <= x) m++;
+      if ((xs.length - m) % 2 === 1) dist[j * nx + i] = -dist[j * nx + i];
+    }
+  }
+  return dist;
+}
+
+export function inPoly(poly, x, y) {
   let c = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i], [xj, yj] = poly[j];
@@ -129,7 +167,7 @@ function inPoly(poly, x, y) {
   return c;
 }
 
-function distPoly(poly, x, y) {
+export function distPoly(poly, x, y) {
   let best = Infinity;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [x1, y1] = poly[j], [x2, y2] = poly[i];

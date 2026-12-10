@@ -1,5 +1,5 @@
 // 조작 입력: 키보드 · 게임패드 · 터치
-import { clamp } from './geo.js?v=202612091700';
+import { clamp } from './geo.js?v=202612102045';
 
 export class Controls {
   constructor(onAction) {
@@ -120,7 +120,9 @@ export class Controls {
     sl.addEventListener('pointermove', (e) => { if (dragging) set(e); });
     sl.addEventListener('pointerup', () => { dragging = false; });
     this.updateTouchUi = () => {
-      const v = getLever();
+      const v = Math.round(getLever() * 1000) / 1000;
+      if (v === this._lastLever) return;   // 바뀔 때만 다시 그림
+      this._lastLever = v;
       document.getElementById('thr-handle').style.bottom = `calc(${v * 100}% - ${v * 26}px)`;
       document.getElementById('thr-fill').style.height = `${v * 100}%`;
     };

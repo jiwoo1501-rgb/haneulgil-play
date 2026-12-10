@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 600" preserveAspectRatio="none">
+  <!-- 하늘길 앞유리 와이퍼 (9회차 직접 그림). 아래 끝 = 회전축 -->
+  <defs>
+    <linearGradient id="arm" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0b0e12"/><stop offset="0.45" stop-color="#2b323b"/><stop offset="1" stop-color="#0b0e12"/>
+    </linearGradient>
+  </defs>
+  <!-- 팔 -->
+  <path d="M15 590 L17 150 L23 150 L25 590 Z" fill="url(#arm)"/>
+  <!-- 날 받침 -->
+  <rect x="21" y="40" width="7" height="520" rx="3" fill="#161b21"/>
+  <path d="M21 120 L28 112 M21 300 L28 292 M21 480 L28 472" stroke="#3a434e" stroke-width="2"/>
+  <!-- 고무 날 -->
+  <rect x="27" y="44" width="3" height="512" rx="1.5" fill="#05070a"/>
+  <rect x="22" y="44" width="1.2" height="512" fill="#55606d" opacity="0.6"/>
+  <!-- 축 -->
+  <circle cx="20" cy="586" r="12" fill="#1a1f26" stroke="#38414c" stroke-width="2"/>
+  <circle cx="20" cy="586" r="4" fill="#4a5562"/>
+</svg>
